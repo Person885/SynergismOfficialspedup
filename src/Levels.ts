@@ -1,10 +1,10 @@
 import i18next from 'i18next'
 import { achievementLevel } from './Achievements'
 import { DOMCacheGetOrSet } from './Cache/DOM'
-import { resetTimeThreshold } from './Calculate'
 import { format, formatAsPercentIncrease, player } from './Synergism'
+import { Globals as G } from './Variables'
 
-export type SynergismLevelReward =
+type SynergismLevelReward =
   | 'quarks'
   | 'salvage'
   | 'obtainium'
@@ -19,7 +19,7 @@ export type SynergismLevelReward =
   | 'ambrosiaLuck'
   | 'redAmbrosiaLuck'
 
-export interface SynergismLevelRewardData {
+interface SynergismLevelRewardData {
   name: () => string
   description: () => string
   effect: (lv: number) => number
@@ -230,7 +230,7 @@ export const synergismLevelRewards: Record<SynergismLevelReward, SynergismLevelR
   }
 }
 
-export const synergismLevelReward = Object.keys(synergismLevelRewards) as SynergismLevelReward[]
+const synergismLevelReward = Object.keys(synergismLevelRewards) as SynergismLevelReward[]
 
 export const getLevelReward = (reward: SynergismLevelReward): number => {
   if (achievementLevel >= synergismLevelRewards[reward].minLevel) {
@@ -240,7 +240,7 @@ export const getLevelReward = (reward: SynergismLevelReward): number => {
   }
 }
 
-export const getLevelRewardDescription = (reward: SynergismLevelReward) => {
+const getLevelRewardDescription = (reward: SynergismLevelReward) => {
   const name = synergismLevelRewards[reward].name()
   const description = synergismLevelRewards[reward].description()
   const effectDesc = synergismLevelRewards[reward].effectDescription()
@@ -278,21 +278,17 @@ export const generateLevelRewardHTMLs = () => {
     img.alt = synergismLevelRewards[reward].name()
     img.style.cursor = 'pointer'
 
-    img.onclick = () => {
-      getLevelRewardDescription(reward)
-    }
-    img.onmouseover = () => {
-      getLevelRewardDescription(reward)
-    }
-    img.focus = () => {
-      getLevelRewardDescription(reward)
-    }
+    const boundGetLevelRewardDescription = getLevelRewardDescription.bind(null, reward)
+
+    img.addEventListener('click', boundGetLevelRewardDescription)
+    img.addEventListener('mouseover', boundGetLevelRewardDescription)
+    img.addEventListener('focus', boundGetLevelRewardDescription)
     div.appendChild(img)
     rewardTable.appendChild(div)
   }
 }
 
-export type SynergismLevelMilestones =
+type SynergismLevelMilestones =
   | 'offeringTimerScaling'
   | 'speedRune'
   | 'duplicationRune'
@@ -324,7 +320,7 @@ interface SynergismLevelMilestoneData {
   displayOrder: number
 }
 
-export const synergismLevelMilestones: Record<SynergismLevelMilestones, SynergismLevelMilestoneData> = {
+const synergismLevelMilestones: Record<SynergismLevelMilestones, SynergismLevelMilestoneData> = {
   offeringTimerScaling: {
     name: () => i18next.t('achievements.levelMilestones.offeringTimerScaling.name'),
     description: () => i18next.t('achievements.levelMilestones.offeringTimerScaling.description'),
@@ -332,7 +328,7 @@ export const synergismLevelMilestones: Record<SynergismLevelMilestones, Synergis
     defaultValue: 0,
     effectDescription: () => {
       const mult = getLevelMilestone('offeringTimerScaling') === 1
-        ? Math.max(1, player.prestigecounter / resetTimeThreshold())
+        ? Math.max(1, player.prestigecounter / G.GLOBAL_RESET_THRESHOLD)
         : 1
       return i18next.t('achievements.levelMilestones.offeringTimerScaling.effect', {
         mult: formatAsPercentIncrease(mult, 2)
@@ -526,12 +522,12 @@ export const synergismLevelMilestones: Record<SynergismLevelMilestones, Synergis
   runeAutobuyImprover: {
     name: () => i18next.t('achievements.levelMilestones.runeAutobuyImprover.name'),
     description: () => i18next.t('achievements.levelMilestones.runeAutobuyImprover.description'),
-    effect: () => 2 + (achievementLevel - 130) / 10,
+    effect: () => 1.1 + 0.01 * (achievementLevel - 130),
     defaultValue: 1,
     effectDescription: () => {
       const mult = getLevelMilestone('runeAutobuyImprover')
       return i18next.t('achievements.levelMilestones.runeAutobuyImprover.effect', {
-        mult: format(mult, 1, true)
+        mult: formatAsPercentIncrease(mult, 0)
       })
     },
     levelReq: 130,
@@ -647,7 +643,7 @@ export const synergismLevelMilestones: Record<SynergismLevelMilestones, Synergis
   }
 }
 
-export const synergismLevelMilestone = Object.keys(synergismLevelMilestones) as SynergismLevelMilestones[]
+const synergismLevelMilestone = Object.keys(synergismLevelMilestones) as SynergismLevelMilestones[]
 
 export const getLevelMilestone = (milestone: SynergismLevelMilestones): number => {
   if (achievementLevel >= synergismLevelMilestones[milestone].levelReq) {
@@ -657,7 +653,7 @@ export const getLevelMilestone = (milestone: SynergismLevelMilestones): number =
   }
 }
 
-export const getLevelMilestoneDescription = (milestone: SynergismLevelMilestones) => {
+const getLevelMilestoneDescription = (milestone: SynergismLevelMilestones) => {
   const name = synergismLevelMilestones[milestone].name()
   const description = synergismLevelMilestones[milestone].description()
   const effectDesc = synergismLevelMilestones[milestone].effectDescription()
@@ -691,15 +687,11 @@ export const generateLevelMilestoneHTMLS = () => {
     img.alt = synergismLevelMilestones[milestone].name()
     img.style.cursor = 'pointer'
 
-    img.onclick = () => {
-      getLevelMilestoneDescription(milestone)
-    }
-    img.onmouseover = () => {
-      getLevelMilestoneDescription(milestone)
-    }
-    img.focus = () => {
-      getLevelMilestoneDescription(milestone)
-    }
+    const boundGetLevelMilestoneDescription = getLevelMilestoneDescription.bind(null, milestone)
+
+    img.addEventListener('click', boundGetLevelMilestoneDescription)
+    img.addEventListener('mouseover', boundGetLevelMilestoneDescription)
+    img.addEventListener('focus', boundGetLevelMilestoneDescription)
     div.appendChild(img)
     rewardTable.appendChild(div)
   }

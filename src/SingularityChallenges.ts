@@ -1,6 +1,12 @@
 import i18next from 'i18next'
 import { DOMCacheGetOrSet } from './Cache/DOM'
-import { calculateExalt6PenaltyPerSecond, calculateExalt6TimeLimit, calculateGoldenQuarks } from './Calculate'
+import {
+  calculateExalt3AscensionLimit,
+  calculateExalt4EffectiveSingularityMultiplier,
+  calculateExalt6PenaltyPerSecond,
+  calculateExalt6TimeLimit,
+  calculateGoldenQuarks
+} from './Calculate'
 import { singularity } from './Reset'
 import { runes } from './Runes'
 import { format, player } from './Synergism'
@@ -8,13 +14,93 @@ import { Alert, Confirm } from './UpdateHTML'
 import { toOrdinal } from './Utility'
 import { Globals as G } from './Variables'
 
-export interface ISingularityChallengeData {
+export type SingularityChallengeRewards = {
+  noSingularityUpgrades: {
+    cubes: number
+    goldenQuarks: number
+    blueberries: number
+    shopUpgrade: boolean
+    additiveLuckMult: number
+    shopUpgrade2: boolean
+  }
+  oneChallengeCap: {
+    corrScoreIncrease: number
+    blueberrySpeedMult: number
+    capIncrease: number
+    freeCorruptionLevel: number
+    shopUpgrade: boolean
+    reinCapIncrease2: number
+    ascCapIncrease2: number
+  }
+  noOcteracts: {
+    octeractPow: number
+    offeringBonus: boolean
+    obtainiumBonus: boolean
+    shopUpgrade: boolean
+  }
+  limitedAscensions: {
+    ascensionSpeedMult: number
+    hepteractCap: boolean
+    shopUpgrade: boolean
+    shopUpgrade2: boolean
+  }
+  noAmbrosiaUpgrades: {
+    bonusAmbrosia: number
+    blueberries: number
+    additiveLuckMult: number
+    ambrosiaLuck: number
+    redLuck: number
+    blueberrySpeedMult: number
+    redSpeedMult: number
+    shopUpgrade: boolean
+    shopUpgrade2: boolean
+  }
+  noQuarkUpgrades: {
+    freeObtainiumLevels: number
+    freeOfferingLevels: number
+    freeSpeedLevels: number
+    freeCubeLevels: number
+    freeQuarkLevel: number
+    freeInfinityLevels: number
+    shopUpgrade: boolean
+    topHatUnlock: boolean
+  }
+  limitedTime: {
+    preserveQuarks: boolean
+    quarkMult: number
+    globalSpeed: number
+    ascensionSpeed: number
+    barRequirementMultiplier: number
+    shopUpgrade: boolean
+    shopUpgrade2: boolean
+  }
+  sadisticPrequel: {
+    extraFree: number
+    quarkMult: number
+    freeUpgradeMult: number
+    shopUpgrade: boolean
+    shopUpgrade2: boolean
+    shopUpgrade3: boolean
+  }
+  taxmanLastStand: {
+    horseShoeUnlock: boolean
+    shopUpgrade: boolean
+    talismanUnlock: boolean
+    talismanFreeLevel: number
+    talismanRuneEffect: number
+    antiquityOOM: number
+    horseShoeOOM: number
+  }
+}
+
+export type SingularityChallengeDataKeys = keyof SingularityChallengeRewards
+
+interface ISingularityChallengeData {
   baseReq: number
   maxCompletions: number
   unlockSingularity: number
   HTMLTag: SingularityChallengeDataKeys
   singularityRequirement: (baseReq: number, completions: number) => number
-  effect: (n: number) => Record<string, number | boolean>
   achievementPointValue: (n: number) => number
   scalingrewardcount: number
   uniquerewardcount: number
@@ -25,15 +111,12 @@ export interface ISingularityChallengeData {
   highestSingularityCompleted?: number
 }
 
-export type SingularityChallengeDataKeys =
-  | 'noSingularityUpgrades'
-  | 'oneChallengeCap'
-  | 'noOcteracts'
-  | 'limitedAscensions'
-  | 'noAmbrosiaUpgrades'
-  | 'limitedTime'
-  | 'sadisticPrequel'
-  | 'taxmanLastStand'
+interface ISingularityChallengeDataWithEffect<
+  T extends SingularityChallengeDataKeys,
+  K extends keyof SingularityChallengeRewards[T]
+> extends ISingularityChallengeData {
+  effect: (n: number, key: K) => SingularityChallengeRewards[T][K]
+}
 
 export class SingularityChallenge {
   public name
@@ -47,7 +130,6 @@ export class SingularityChallenge {
   public enabled
   public resetTime
   public singularityRequirement
-  public effect
   public achievementPointValue
   public alternateDescription
   public scalingrewardcount
@@ -70,7 +152,6 @@ export class SingularityChallenge {
     this.enabled = data.enabled ?? false
     this.resetTime = data.resetTime ?? false
     this.singularityRequirement = data.singularityRequirement
-    this.effect = data.effect
     this.achievementPointValue = data.achievementPointValue
     this.alternateDescription = data.alternateDescription ?? undefined
     this.scalingrewardcount = data.scalingrewardcount
@@ -124,8 +205,6 @@ export class SingularityChallenge {
     if (!player.insideSingularityChallenge) {
       const setSingularity = this.computeSingularityRquirement()
       const holdSingTimer = player.singularityCounter
-      const holdQuarkExport = player.quarkstimer
-      const holdGoldenQuarkExport = player.goldenQuarksTimer
       const goldenQuarkGain = calculateGoldenQuarks()
       const currentGQ = player.goldenQuarks
       this.enabled = true
@@ -139,8 +218,6 @@ export class SingularityChallenge {
         player.singularityCounter = 0
       }
       player.goldenQuarks = currentGQ + goldenQuarkGain
-      player.quarkstimer = holdQuarkExport
-      player.goldenQuarksTimer = holdGoldenQuarkExport
 
       this.updateChallengeHTML()
       return Alert(
@@ -179,8 +256,6 @@ export class SingularityChallenge {
     player.insideSingularityChallenge = false
     const highestSingularityHold = player.highestSingularityCount
     const holdSingTimer = player.singularityCounter
-    const holdQuarkExport = player.quarkstimer
-    const holdGoldenQuarkExport = player.goldenQuarksTimer
     this.updateIconHTML()
     if (success) {
       this.highestSingularityCompleted = player.singularityCount
@@ -196,8 +271,6 @@ export class SingularityChallenge {
     } else {
       singularity(highestSingularityHold)
       player.singularityCounter = holdSingTimer
-      player.quarkstimer = holdQuarkExport
-      player.goldenQuarksTimer = holdGoldenQuarkExport
       return Alert(
         i18next.t('singularityChallenge.exitChallenge.acceptFailure')
       )
@@ -276,11 +349,7 @@ export class SingularityChallenge {
 
   public updateIconHTML (): void {
     const color = this.enabled ? 'orchid' : ''
-    DOMCacheGetOrSet(`${String(this.HTMLTag)}`).style.backgroundColor = color
-  }
-
-  public get rewards () {
-    return this.effect(this.completions)
+    DOMCacheGetOrSet(this.HTMLTag).style.backgroundColor = color
   }
 
   public get rewardAP () {
@@ -294,7 +363,6 @@ export class SingularityChallenge {
   valueOf (): ISingularityChallengeData {
     return {
       baseReq: this.baseReq,
-      effect: this.effect,
       HTMLTag: this.HTMLTag,
       maxCompletions: this.maxCompletions,
       achievementPointValue: this.achievementPointValue,
@@ -314,56 +382,66 @@ export class SingularityChallenge {
   }
 }
 
-export const singularityChallengeData: Record<
-  SingularityChallengeDataKeys,
-  ISingularityChallengeData
-> = {
+export const singularityChallengeData: {
+  [K in SingularityChallengeDataKeys]: ISingularityChallengeDataWithEffect<K, keyof SingularityChallengeRewards[K]>
+} = {
   noSingularityUpgrades: {
     baseReq: 1,
-    maxCompletions: 30,
+    maxCompletions: 15,
     unlockSingularity: 25,
     HTMLTag: 'noSingularityUpgrades',
     singularityRequirement: (baseReq: number, completions: number) => {
-      return baseReq + 8 * completions
+      return baseReq + 16 * completions + 8 * (completions >= 9 ? 1 : 0)
     },
     achievementPointValue: (n) => {
-      return 5 * n + 5 * Math.max(0, n - 15)
+      return 15 * n
     },
-    scalingrewardcount: 1,
+    scalingrewardcount: 2,
     uniquerewardcount: 5,
-    effect: (n: number) => {
-      return {
-        cubes: 1 + 0.5 * n,
-        goldenQuarks: 1 + 0.12 * +(n > 0),
-        blueberries: +(n > 0),
-        shopUpgrade: n >= 20,
-        luckBonus: n >= 30 ? 0.05 : 0,
-        shopUpgrade2: n >= 30
+    effect: (n, key) => {
+      if (key === 'cubes') {
+        return 1 + n
+      } else if (key === 'goldenQuarks') {
+        return 1 + 0.12 * +(n > 0)
+      } else if (key === 'blueberries') {
+        return +(n > 0)
+      } else if (key === 'shopUpgrade') {
+        return n >= 10
+      } else if (key === 'additiveLuckMult') {
+        return n >= 15 ? 0.05 : 0
+      } else {
+        return n >= 15 // shopUpgrade2
       }
     }
   },
   oneChallengeCap: {
     baseReq: 10,
-    maxCompletions: 25,
+    maxCompletions: 15,
     unlockSingularity: 40,
     HTMLTag: 'oneChallengeCap',
     singularityRequirement: (baseReq: number, completions: number) => {
-      return baseReq + 11 * completions
+      return baseReq + 19 * completions - 2 * (completions >= 14 ? 1 : 0)
     },
     achievementPointValue: (n) => {
-      return 5 * n + 5 * Math.max(0, n - 12)
+      return 15 * n
     },
-    scalingrewardcount: 2,
+    scalingrewardcount: 3,
     uniquerewardcount: 4,
-    effect: (n: number) => {
-      return {
-        corrScoreIncrease: 0.03 * n,
-        blueberrySpeedMult: (1 + n / 100),
-        capIncrease: 3 * +(n > 0),
-        freeCorruptionLevel: n >= 20,
-        shopUpgrade: n >= 20,
-        reinCapIncrease2: 7 * +(n >= 25),
-        ascCapIncrease2: 2 * +(n >= 25)
+    effect: (n, key) => {
+      if (key === 'corrScoreIncrease') {
+        return 0.05 * n
+      } else if (key === 'blueberrySpeedMult') {
+        return (1 + n / 60)
+      } else if (key === 'capIncrease') {
+        return 3 * +(n > 0)
+      } else if (key === 'freeCorruptionLevel') {
+        return +(n >= 12)
+      } else if (key === 'shopUpgrade') {
+        return n >= 12
+      } else if (key === 'reinCapIncrease2') {
+        return 7 * +(n >= 15)
+      } else {
+        return 2 * +(n >= 15) // ascCapIncrease2
       }
     }
   },
@@ -372,7 +450,7 @@ export const singularityChallengeData: Record<
     maxCompletions: 15,
     unlockSingularity: 100,
     achievementPointValue: (n) => {
-      return 10 * n + 5 * Math.max(0, n - 7)
+      return 20 * n
     },
     HTMLTag: 'noOcteracts',
     singularityRequirement: (baseReq: number, completions: number) => {
@@ -382,92 +460,184 @@ export const singularityChallengeData: Record<
         return baseReq + 13 * 9 + 10 * (completions - 9)
       }
     },
-    scalingrewardcount: 1,
+    scalingrewardcount: 2,
     uniquerewardcount: 3,
-    effect: (n: number) => {
-      return {
-        octeractPow: (n <= 10) ? 0.02 * n : 0.2 + (n - 10) / 100,
-        offeringBonus: n > 0,
-        obtainiumBonus: n >= 10,
-        shopUpgrade: n >= 10
+    effect: (n, key) => {
+      if (key === 'octeractPow') {
+        return (n <= 10) ? 0.02 * n : 0.2 + (n - 10) / 100
+      } else if (key === 'offeringBonus') {
+        return n > 0
+      } else if (key === 'obtainiumBonus') {
+        return n >= 10
+      } else {
+        return n >= 10 // shopUpgrade
       }
+    },
+    alternateDescription: () => {
+      const completions = player.singularityChallenges.noOcteracts.completions
+      let stringText = i18next.t('singularityChallenge.data.noOcteracts.description')
+      if (completions > 0) {
+        const effectiveSingMult = calculateExalt4EffectiveSingularityMultiplier(completions, true)
+        const effectMod1 = i18next.t('singularityChallenge.data.noOcteracts.effectMod1', {
+          sing: format(effectiveSingMult, 0, true)
+        })
+        stringText += `<br>${effectMod1}`
+      }
+      return stringText
     }
   },
   limitedAscensions: {
-    baseReq: 10,
-    maxCompletions: 25,
+    baseReq: 7,
+    maxCompletions: 10,
     unlockSingularity: 50,
     achievementPointValue: (n) => {
-      return 5 * n + 5 * Math.max(0, n - 10)
+      return 30 * n
     },
     HTMLTag: 'limitedAscensions',
     singularityRequirement: (baseReq: number, completions: number) => {
-      return baseReq + 10 * completions
+      return baseReq + 27 * completions
     },
-    scalingrewardcount: 1,
+    scalingrewardcount: 2,
     uniquerewardcount: 3,
-    effect: (n: number) => {
-      return {
-        ascensionSpeedMult: (0.1 * n) / 100,
-        hepteractCap: n > 0,
-        shopUpgrade0: n >= 20,
-        shopUpgrade: n >= 25
+    effect: (n, key) => {
+      if (key === 'ascensionSpeedMult') {
+        return 1 + 0.25 * n / 100
+      } else if (key === 'hepteractCap') {
+        return n > 0
+      } else if (key === 'shopUpgrade') {
+        return n >= 8
+      } else {
+        return n >= 10 // shopUpgrade2
       }
+    },
+    alternateDescription: () => {
+      const ascensionLimit = calculateExalt3AscensionLimit(player.singularityChallenges.limitedAscensions.completions)
+      const baseDesc = i18next.t('singularityChallenge.data.limitedAscensions.description')
+      const effectMod1 = i18next.t('singularityChallenge.data.limitedAscensions.effectMod1', {
+        ascensions: format(ascensionLimit, 0, true)
+      })
+      const effectMod2 = i18next.t('singularityChallenge.data.limitedAscensions.effectMod2', {
+        ascensions: format(ascensionLimit, 0, true)
+      })
+      const effectMod3 = i18next.t('singularityChallenge.data.limitedAscensions.effectMod3')
+      return `${baseDesc}<br>${effectMod1}<br>${effectMod2}<br>${effectMod3}`
     }
   },
   noAmbrosiaUpgrades: {
     baseReq: 150,
-    maxCompletions: 25,
+    maxCompletions: 15,
     unlockSingularity: 166,
     achievementPointValue: (n) => {
-      return 10 * n + 5 * Math.max(0, n - 10)
+      return 25 * n
     },
     HTMLTag: 'noAmbrosiaUpgrades',
     singularityRequirement: (baseReq: number, completions: number) => {
-      if (completions < 20) {
-        return baseReq + 6 * completions
+      if (completions < 10) {
+        return baseReq + 12 * completions
       } else {
-        return baseReq + 6 * 19 + 3 * (completions - 19)
+        return baseReq + 12 * 9 + 4 * (completions - 9)
       }
     },
-    scalingrewardcount: 4,
-    uniquerewardcount: 7,
-    effect: (n: number) => {
-      return {
-        bonusAmbrosia: +(n > 0),
-        blueberries: Math.floor(n / 10) + +(n > 0),
-        luckBonus: n / 200,
-        additiveLuck: 15 * n,
-        redLuck: 4 * n,
-        blueberrySpeedMult: (1 + n / 50),
-        redSpeedMult: 1 + n / 100,
-        shopUpgrade: n >= 15,
-        shopUpgrade2: n >= 20
+    scalingrewardcount: 5,
+    uniquerewardcount: 8,
+    effect: (n, key) => {
+      if (key === 'bonusAmbrosia') {
+        return +(n > 0)
+      } else if (key === 'blueberries') {
+        return Math.floor(n / 5) + +(n > 0)
+      } else if (key === 'additiveLuckMult') {
+        return n / 200
+      } else if (key === 'ambrosiaLuck') {
+        return 20 * n
+      } else if (key === 'redLuck') {
+        return 4 * n
+      } else if (key === 'blueberrySpeedMult') {
+        return 1 + n / 25
+      } else if (key === 'redSpeedMult') {
+        return 1 + 2 * n / 100
+      } else if (key === 'shopUpgrade') {
+        return n >= 8
+      } else {
+        return n >= 10 // shopUpgrade2
       }
+    }
+  },
+  noQuarkUpgrades: {
+    baseReq: 20,
+    maxCompletions: 10,
+    unlockSingularity: 66,
+    achievementPointValue: (n) => {
+      return 20 * n
+    },
+    HTMLTag: 'noQuarkUpgrades',
+    singularityRequirement: (baseReq: number, completions: number) => {
+      if (completions > 5) {
+        return baseReq + 185 + 8 * (completions - 6)
+      } else if (completions > 2) {
+        return baseReq + 70 + 9 * (completions - 6)
+      } else {
+        return baseReq + 15 * completions
+      }
+    },
+    scalingrewardcount: 6,
+    uniquerewardcount: 3,
+    effect: (n, key) => {
+      if (key === 'freeObtainiumLevels') {
+        return n
+      } else if (key === 'freeOfferingLevels') {
+        return n
+      } else if (key === 'freeSpeedLevels') {
+        return n
+      } else if (key === 'freeCubeLevels') {
+        return n
+      } else if (key === 'freeQuarkLevel') {
+        return n >= 5 ? 1 : 0
+      } else if (key === 'freeInfinityLevels') {
+        return n
+      } else if (key === 'shopUpgrade') {
+        return n >= 1
+      } else {
+        return n >= 10 // topHatUnlock
+      }
+    },
+    alternateDescription: () => {
+      const introText = i18next.t('singularityChallenge.data.noQuarkUpgrades.description')
+      const chalText = i18next.t('singularityChallenge.data.noQuarkUpgrades.challengeDesc')
+      return `${introText}<br>${chalText}`
     }
   },
   limitedTime: {
     baseReq: 203,
-    maxCompletions: 30,
+    maxCompletions: 15,
     unlockSingularity: 216,
     achievementPointValue: (n) => {
-      return 10 * n + 5 * Math.max(0, n - 10) + 5 * Math.max(0, n - 20) + 10 * Math.max(0, n - 25)
+      return 30 * n
     },
     HTMLTag: 'limitedTime',
     singularityRequirement: (baseReq: number, completions: number) => {
-      return baseReq + 3 * Math.min(24, completions) + 2 * Math.max(0, completions - 24)
+      if (completions > 9) {
+        return 277 + 2 * (completions - 10)
+      } else {
+        return baseReq + 8 * completions
+      }
     },
-    scalingrewardcount: 4,
+    scalingrewardcount: 5,
     uniquerewardcount: 3,
-    effect: (n: number) => {
-      return {
-        preserveQuarks: +(n > 0),
-        quarkMult: 1 + 0.01 * n,
-        globalSpeed: 0.06 * n,
-        ascensionSpeed: 0.06 * n,
-        barRequirementMultiplier: 1 - 0.01 * n,
-        tier1Upgrade: n >= 15,
-        tier2Upgrade: n >= 25
+    effect: (n, key) => {
+      if (key === 'preserveQuarks') {
+        return +(n > 0)
+      } else if (key === 'quarkMult') {
+        return 1 + 0.02 * n
+      } else if (key === 'globalSpeed') {
+        return 1 + 0.12 * n
+      } else if (key === 'ascensionSpeed') {
+        return 1 + 0.12 * n
+      } else if (key === 'barRequirementMultiplier') {
+        return 1 - 0.02 * n
+      } else if (key === 'shopUpgrade') {
+        return n >= 5
+      } else {
+        return n >= 10 // shopUpgrade2
       }
     },
     alternateDescription: () => {
@@ -489,25 +659,30 @@ export const singularityChallengeData: Record<
   },
   sadisticPrequel: {
     baseReq: 120,
-    maxCompletions: 30,
+    maxCompletions: 15,
     unlockSingularity: 256,
     achievementPointValue: (n) => {
-      return 10 * n + 5 * Math.max(0, n - 10) + 5 * Math.max(0, n - 20) + 5 * Math.max(0, n - 25)
+      return 40 * n
     },
     HTMLTag: 'sadisticPrequel',
     singularityRequirement: (baseReq: number, completions: number) => {
-      return baseReq + 4 * completions
+      return baseReq + 8 * completions
     },
-    scalingrewardcount: 2,
+    scalingrewardcount: 3,
     uniquerewardcount: 4,
-    effect: (n: number) => {
-      return {
-        extraFree: 50 * +(n > 0),
-        quarkMult: 1 + 0.03 * n,
-        freeUpgradeMult: 0.03 * n,
-        shopUpgrade: n >= 10,
-        shopUpgrade2: n >= 20,
-        shopUpgrade3: n >= 30
+    effect: (n, key) => {
+      if (key === 'extraFree') {
+        return 50 * +(n > 0)
+      } else if (key === 'quarkMult') {
+        return 1 + 0.06 * n
+      } else if (key === 'freeUpgradeMult') {
+        return 1 + 0.06 * n
+      } else if (key === 'shopUpgrade') {
+        return n >= 5
+      } else if (key === 'shopUpgrade2') {
+        return n >= 10
+      } else {
+        return n >= 15 // shopUpgrade3
       }
     }
   },
@@ -522,17 +697,23 @@ export const singularityChallengeData: Record<
     singularityRequirement: (baseReq: number, completions: number) => {
       return baseReq + 4 * completions
     },
-    scalingrewardcount: 4,
+    scalingrewardcount: 5,
     uniquerewardcount: 3,
-    effect: (n: number) => {
-      return {
-        horseShoeUnlock: n > 0,
-        shopUpgrade: n >= 5,
-        talismanUnlock: n >= 10,
-        talismanFreeLevel: 25 * n,
-        talismanRuneEffect: 0.03 * n,
-        antiquityOOM: 1 / 50 * n / 10,
-        horseShoeOOM: 1 / 20 * n / 10
+    effect: (n, key) => {
+      if (key === 'horseShoeUnlock') {
+        return n > 0
+      } else if (key === 'shopUpgrade') {
+        return n >= 5
+      } else if (key === 'talismanUnlock') {
+        return n >= 10
+      } else if (key === 'talismanFreeLevel') {
+        return 25 * n
+      } else if (key === 'talismanRuneEffect') {
+        return 0.03 * n
+      } else if (key === 'antiquityOOM') {
+        return 1 / 50 * n / 10
+      } else {
+        return 1 / 20 * n / 10 // horseShoeOOM
       }
     },
     alternateDescription: () => {
@@ -559,6 +740,14 @@ export const singularityChallengeData: Record<
       return stringText
     }
   }
+}
+
+export const getSingularityChallengeEffect = <
+  T extends SingularityChallengeDataKeys,
+  K extends keyof SingularityChallengeRewards[T]
+>(challenge: T, key: K): SingularityChallengeRewards[T][K] => {
+  const completions = player.singularityChallenges[challenge].completions
+  return singularityChallengeData[challenge].effect(completions, key) as SingularityChallengeRewards[T][K]
 }
 
 export const maxAPFromChallenges = Object.values(singularityChallengeData).reduce(

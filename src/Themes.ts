@@ -1,5 +1,6 @@
 import i18next from 'i18next'
 import { DOMCacheGetOrSet } from './Cache/DOM'
+import { updateIconsFromSprites } from './SpriteSheets'
 import { player } from './Synergism'
 
 export const toggleTheme = (initial = false, themeNumber = 1, change = false) => {
@@ -275,7 +276,7 @@ export const toggleTheme = (initial = false, themeNumber = 1, change = false) =>
   }
 }
 
-export enum Notations {
+enum Notations {
   PURE_SCIENTIFIC = 'Pure Scientific',
   PURE_ENGINEERING = 'Pure Engineering',
   DEFAULT = 'Default'
@@ -284,7 +285,7 @@ export enum Notations {
 export const toggleAnnotation = (setting = true) => {
   const notationButton = DOMCacheGetOrSet('notation')
   const current = player.notation
-  let newNotation: string
+  let newNotation: Notations
 
   switch (current) {
     case Notations.PURE_SCIENTIFIC:
@@ -315,6 +316,7 @@ export const settingAnnotation = () => {
     case Notations.PURE_ENGINEERING:
       notationButton.textContent = i18next.t('settings.notation.pureEngineering')
       break
+    case Notations.DEFAULT:
     default:
       notationButton.textContent = i18next.t('settings.notation.default')
   }
@@ -338,19 +340,18 @@ export const IconSets: [string, number][] = [
   ['Simplified', 1],
   ['Monotonous', 1]
 ]
-export const IconSetsRegex = /Default|Simplified|Monotonous|Legacy/
+const IconSetsRegex = /Default|Simplified|Monotonous|Legacy/
 
 export const toggleIconSet = (changeTo = player.iconSet) => {
   if ((changeTo > (IconSets.length - 1)) || (changeTo < 0)) {
     changeTo = 0
   }
   player.iconSet = changeTo
-  Array.from(document.getElementsByTagName('img')).forEach(
-    (img) => {
-      img.src = img.src.replace(IconSetsRegex, IconSets[player.iconSet][0])
-    }
-  )
+  for (const img of document.getElementsByTagName('img')) {
+    img.src = img.src.replace(IconSetsRegex, IconSets[player.iconSet][0])
+  }
   DOMCacheGetOrSet('iconSet').textContent = i18next.t(`settings.iconSets.${IconSets[player.iconSet][0].toLowerCase()}`)
+  updateIconsFromSprites(IconSets[player.iconSet][0])
 }
 
 // If no image is found falls back to designated fallback, then Legacy, then MISSINGIMAGE.png

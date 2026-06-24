@@ -31,7 +31,7 @@ const initializeConsumablesTab = memoize(() => {
       // Update coin count just in case
       updatePseudoCoins()
 
-      const grid = tab!.querySelector('#consumablesGrid')!
+      const grid = tab.querySelector('#consumablesGrid')!
       grid.innerHTML = `
       <div id="topRowConsumables">
         ${
@@ -63,10 +63,10 @@ const initializeConsumablesTab = memoize(() => {
         const key = element.parentElement!.getAttribute('data-key')!
         const cost = element.parentElement!.getAttribute('data-cost')!
         const name = element.parentElement!.getAttribute('data-name')!
-        const lotus = element.parentElement?.getAttribute('data-lotus') === 'true'
+        const isLotus = element.parentElement?.getAttribute('data-lotus') === 'true'
         // TODO (for a future time): Lotus has different verbage since we don't actually
         // "activate" them right away. Also, Platonic needs to i18n this like yesterday
-        if (!lotus) {
+        if (!isLotus) {
           element.addEventListener('click', async () => {
             const alert = await Confirm(i18next.t('pseudoCoins.consumables.confirmActivation', {
               name,
@@ -98,10 +98,12 @@ const initializeConsumablesTab = memoize(() => {
           })
         }
       })
+
+      updateLotusDisplay()
     })
 })
 
-export const createTimeskipHTML = (timeSkips: ConsumableListItems[], filter: TimeSkipCategories) => {
+const createTimeskipHTML = (timeSkips: ConsumableListItems[], filter: TimeSkipCategories) => {
   // Safe because we check for if length is a numeric string earlier
   const relevantTimeSkips = timeSkips.filter((u) => u.internalName.includes(filter)).sort((a, b) =>
     +a.length - +b.length
@@ -132,7 +134,7 @@ export const createTimeskipHTML = (timeSkips: ConsumableListItems[], filter: Tim
   `
 }
 
-export const createLotusHTML = (lotusItems: ConsumableListItems[]) => {
+const createLotusHTML = (lotusItems: ConsumableListItems[]) => {
   const orderedLotus = lotusItems.sort((a, b) => +a.length - +b.length)
   const html = `
     <div class="lotusContainer purchaseConsumableContainer" style="">
@@ -140,11 +142,13 @@ export const createLotusHTML = (lotusItems: ConsumableListItems[]) => {
         <img src='Pictures/PseudoShop/LOTUS.png' alt='Lotus Box' />
         <p class="gradientText lotusGradient">${i18next.t('pseudoCoins.lotus.nameSingular')}</p>
       </div>
-      <div class="lotusHeaderText">
-        <p id="lotusOwned">${i18next.t('pseudoCoins.lotus.owned', { x: format(getOwnedLotus(), 0, true) })}</p>
-        <p id="lotusUsed">${i18next.t('pseudoCoins.lotus.lifetimeUsed', { x: format(getUsedLotus(), 0, true) })}</p>
+      <div style="padding:5px;">
+        <div class="lotusHeaderText">
+          <p id="lotusOwned">${i18next.t('pseudoCoins.lotus.owned', { x: format(getOwnedLotus(), 0, true) })}</p>
+          <p id="lotusUsed">${i18next.t('pseudoCoins.lotus.lifetimeUsed', { x: format(getUsedLotus(), 0, true) })}</p>
+        </div>
+        <p style="text-align: center; min-height: 55px">${i18next.t('pseudoCoins.lotus.intro')}</p>
       </div>
-      <p style="text-align: center; min-height: 55px">${i18next.t('pseudoCoins.lotus.intro')}</p>
       <div class="lotusOptions">
         ${
     orderedLotus.map((u) => `

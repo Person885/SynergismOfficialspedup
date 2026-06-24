@@ -5,7 +5,7 @@ import { calculateSingularityDebuff } from './singularity'
 import { format, player } from './Synergism'
 import { Alert, revealStuff } from './UpdateHTML'
 
-export interface IPlatBaseCost {
+interface IPlatBaseCost {
   obtainium: number
   offerings: number
   cubes: number
@@ -17,7 +17,26 @@ export interface IPlatBaseCost {
   priceMult?: number
 }
 
-export const platUpgradeBaseCosts: Record<number, IPlatBaseCost> = {
+const platonicResources = [
+  'obtainium',
+  'offerings',
+  'cubes',
+  'tesseracts',
+  'hypercubes',
+  'platonics',
+  'abyssals'
+] as const
+const platonicResourceNames = [
+  'obtainium',
+  'offerings',
+  'wowCubes',
+  'wowTesseracts',
+  'wowHypercubes',
+  'wowPlatonicCubes',
+  'wowAbyssals'
+] as const
+
+const platUpgradeBaseCosts: Record<number, IPlatBaseCost> = {
   1: {
     // obtainium: 1e70,
     obtainium: 1,
@@ -253,16 +272,6 @@ const checkPlatonicUpgrade = (
   auto = false
 ): Record<keyof (IPlatBaseCost & { canBuy: boolean }), boolean> => {
   let checksum = 0
-  const resources = ['obtainium', 'offerings', 'cubes', 'tesseracts', 'hypercubes', 'platonics', 'abyssals'] as const
-  const resourceNames = [
-    'obtainium',
-    'offerings',
-    'wowCubes',
-    'wowTesseracts',
-    'wowHypercubes',
-    'wowPlatonicCubes',
-    'wowAbyssals'
-  ] as const
   const checks: Record<string, boolean> = {
     obtainium: false,
     offerings: false,
@@ -276,21 +285,22 @@ const checkPlatonicUpgrade = (
   let priceMultiplier = 1
   if (platUpgradeBaseCosts[index].priceMult) {
     priceMultiplier = Math.pow(
-      platUpgradeBaseCosts[index].priceMult!,
+      platUpgradeBaseCosts[index].priceMult,
       Math.pow(player.platonicUpgrades[index] / (platUpgradeBaseCosts[index].maxLevel - 1), 1.25)
     )
   }
   priceMultiplier *= calculateSingularityDebuff('Platonic Costs')
 
-  for (let i = 0; i < resources.length - 1; i++) {
-    if (auto && (resources[i] === 'obtainium' || resources[i] === 'offerings')) {
+  for (let i = 0; i < platonicResources.length - 1; i++) {
+    if (auto && (platonicResources[i] === 'obtainium' || platonicResources[i] === 'offerings')) {
       checksum++
-      checks[resources[i]] = true
+      checks[platonicResources[i]] = true
     } else if (
-      Math.floor(platUpgradeBaseCosts[index][resources[i]] * priceMultiplier) <= (player[resourceNames[i]] as number)
+      Math.floor(platUpgradeBaseCosts[index][platonicResources[i]] * priceMultiplier)
+        <= (player[platonicResourceNames[i]] as number)
     ) {
       checksum++
-      checks[resources[i]] = true
+      checks[platonicResources[i]] = true
     }
   }
 
@@ -302,7 +312,7 @@ const checkPlatonicUpgrade = (
     checks.abyssals = true
   }
 
-  if (checksum === resources.length && player.platonicUpgrades[index] < platUpgradeBaseCosts[index].maxLevel) {
+  if (checksum === platonicResources.length && player.platonicUpgrades[index] < platUpgradeBaseCosts[index].maxLevel) {
     checks.canBuy = true
   }
   return checks
@@ -318,7 +328,7 @@ export const createPlatonicDescription = (index: number) => {
   let priceMultiplier = 1
   if (platUpgradeBaseCosts[index].priceMult) {
     priceMultiplier = Math.pow(
-      platUpgradeBaseCosts[index].priceMult!,
+      platUpgradeBaseCosts[index].priceMult,
       Math.pow(player.platonicUpgrades[index] / (platUpgradeBaseCosts[index].maxLevel - 1), 1.25)
     )
   }
@@ -378,33 +388,17 @@ export const createPlatonicDescription = (index: number) => {
     }
   )
 
-  resourceCheck.offerings
-    ? DOMCacheGetOrSet('platonicOfferingCost').style.color = 'lime'
-    : DOMCacheGetOrSet('platonicOfferingCost').style.color = 'var(--crimson-text-color)'
-
-  resourceCheck.obtainium
-    ? DOMCacheGetOrSet('platonicObtainiumCost').style.color = 'lime'
-    : DOMCacheGetOrSet('platonicObtainiumCost').style.color = 'var(--crimson-text-color)'
-
-  resourceCheck.cubes
-    ? DOMCacheGetOrSet('platonicCubeCost').style.color = 'lime'
-    : DOMCacheGetOrSet('platonicCubeCost').style.color = 'var(--crimson-text-color)'
-
-  resourceCheck.tesseracts
-    ? DOMCacheGetOrSet('platonicTesseractCost').style.color = 'lime'
-    : DOMCacheGetOrSet('platonicTesseractCost').style.color = 'var(--crimson-text-color)'
-
-  resourceCheck.hypercubes
-    ? DOMCacheGetOrSet('platonicHypercubeCost').style.color = 'lime'
-    : DOMCacheGetOrSet('platonicHypercubeCost').style.color = 'var(--crimson-text-color)'
-
-  resourceCheck.platonics
-    ? DOMCacheGetOrSet('platonicPlatonicCost').style.color = 'lime'
-    : DOMCacheGetOrSet('platonicPlatonicCost').style.color = 'var(--crimson-text-color)'
-
-  resourceCheck.abyssals
-    ? DOMCacheGetOrSet('platonicHepteractCost').style.color = 'lime'
-    : DOMCacheGetOrSet('platonicHepteractCost').style.color = 'var(--crimson-text-color)'
+  DOMCacheGetOrSet('platonicOfferingCost').style.color = resourceCheck.offerings ? 'lime' : 'var(--crimson-text-color)'
+  DOMCacheGetOrSet('platonicObtainiumCost').style.color = resourceCheck.obtainium ? 'lime' : 'var(--crimson-text-color)'
+  DOMCacheGetOrSet('platonicCubeCost').style.color = resourceCheck.cubes ? 'lime' : 'var(--crimson-text-color)'
+  DOMCacheGetOrSet('platonicTesseractCost').style.color = resourceCheck.tesseracts
+    ? 'lime'
+    : 'var(--crimson-text-color)'
+  DOMCacheGetOrSet('platonicHypercubeCost').style.color = resourceCheck.hypercubes
+    ? 'lime'
+    : 'var(--crimson-text-color)'
+  DOMCacheGetOrSet('platonicPlatonicCost').style.color = resourceCheck.platonics ? 'lime' : 'var(--crimson-text-color)'
+  DOMCacheGetOrSet('platonicHepteractCost').style.color = resourceCheck.abyssals ? 'lime' : 'var(--crimson-text-color)'
 
   if (player.platonicUpgrades[index] < platUpgradeBaseCosts[index].maxLevel) {
     DOMCacheGetOrSet('platonicUpgradeLevel').style.color = 'cyan'
@@ -445,12 +439,15 @@ export const updatePlatonicUpgradeBG = (i: number) => {
 }
 
 export const buyPlatonicUpgrades = (index: number, auto = false) => {
-  while (index > 0) {
+  if (index <= 0) return
+
+  // eslint-disable-next-line no-constant-condition
+  while (true) {
     const resourceCheck = checkPlatonicUpgrade(index, auto)
     let priceMultiplier = 1
     if (platUpgradeBaseCosts[index].priceMult) {
       priceMultiplier = Math.pow(
-        platUpgradeBaseCosts[index].priceMult!,
+        platUpgradeBaseCosts[index].priceMult,
         Math.pow(player.platonicUpgrades[index] / (platUpgradeBaseCosts[index].maxLevel - 1), 1.25)
       )
     }
@@ -478,7 +475,10 @@ export const buyPlatonicUpgrades = (index: number, auto = false) => {
       break
     }
 
-    if (player.platonicUpgrades[index] === platUpgradeBaseCosts[index].maxLevel || player.singularityCount === 0) {
+    if (
+      player.platonicUpgrades[index] === platUpgradeBaseCosts[index].maxLevel || player.singularityCount === 0
+      || !player.maxPlatToggle
+    ) {
       break
     }
   }
@@ -490,8 +490,7 @@ export const buyPlatonicUpgrades = (index: number, auto = false) => {
 export const autoBuyPlatonicUpgrades = () => {
   if (
     player.autoPlatonicUpgradesToggle
-    && ((player.highestSingularityCount >= 100 && player.insideSingularityChallenge)
-      || player.highestSingularityCount >= 200)
+    && player.highestSingularityCount >= 50
   ) {
     for (let i = 1; i < player.platonicUpgrades.length; i++) {
       if (player.platonicUpgrades[i] < platUpgradeBaseCosts[i].maxLevel) {

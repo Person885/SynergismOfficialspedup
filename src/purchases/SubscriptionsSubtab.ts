@@ -1,8 +1,9 @@
 import { type FUNDING_SOURCE, loadScript } from '@paypal/paypal-js'
-import { prod } from '../Config'
+import i18next from 'i18next'
+import { isSynergismCC, platform, prod } from '../Config'
 import { getSubMetadata, type SubscriptionMetadata, type SubscriptionProvider } from '../Login'
 import { Alert, Confirm, Notification } from '../UpdateHTML'
-import { memoize } from '../Utility'
+import { assert, memoize } from '../Utility'
 import { type SubscriptionProduct, subscriptionProducts } from './CartTab'
 import { addToCart, getQuantity } from './CartUtil'
 
@@ -13,7 +14,7 @@ const manageSubscriptionHolder = subscriptionsContainer.querySelector<HTMLElemen
 type Actions = 'manage' | 'upgrade' | 'downgrade' | 'cancel'
 type RouteLinks = Record<Actions, string>
 
-const prodRouteLinks: Record<'stripe' | 'paypal', RouteLinks> = {
+const prodRouteLinks: Record<'stripe' | 'paypal' | 'steam', RouteLinks> = {
   stripe: {
     manage: 'https://synergism.cc/stripe/manage-subscription',
     upgrade: 'https://synergism.cc/stripe/subscription/upgrade',
@@ -25,10 +26,16 @@ const prodRouteLinks: Record<'stripe' | 'paypal', RouteLinks> = {
     upgrade: 'https://synergism.cc/paypal/subscriptions/revise',
     downgrade: 'https://synergism.cc/paypal/subscriptions/revise',
     cancel: 'https://synergism.cc/paypal/subscriptions/cancel'
+  },
+  steam: {
+    manage: 'https://store.steampowered.com/account/',
+    upgrade: 'https://store.steampowered.com/account/',
+    downgrade: 'https://store.steampowered.com/account/',
+    cancel: 'https://store.steampowered.com/account/'
   }
 }
 
-const devRouteLinks: Record<'stripe' | 'paypal', RouteLinks> = {
+const devRouteLinks: typeof prodRouteLinks = {
   stripe: {
     manage: 'https://synergism.cc/stripe/test/manage-subscription',
     upgrade: 'https://synergism.cc/stripe/test/subscription/upgrade',
@@ -40,7 +47,8 @@ const devRouteLinks: Record<'stripe' | 'paypal', RouteLinks> = {
     upgrade: 'https://synergism.cc/paypal/subscriptions/revise',
     downgrade: 'https://synergism.cc/paypal/subscriptions/revise',
     cancel: 'https://synergism.cc/paypal/subscriptions/cancel'
-  }
+  },
+  steam: prodRouteLinks.steam
 }
 
 const formatter = Intl.NumberFormat('en-US', {
@@ -81,8 +89,8 @@ async function changeSubscription (
     return
   }
 
-  const link = prod ? prodRouteLinks[sub.provider][type] : devRouteLinks[sub.provider][type]
-  const url = new URL(link)
+  const apiLink = prod ? prodRouteLinks[sub.provider][type] : devRouteLinks[sub.provider][type]
+  const url = new URL(apiLink)
   url.searchParams.set('product', productId)
 
   const response = await fetch(url, {
@@ -195,7 +203,7 @@ const constructFeatureList = ({ features }: SubscriptionProduct) => {
 
     const li = document.createElement('li')
     li.style.color = color
-    li.textContent = `${feature}`
+    li.textContent = feature
 
     ul.appendChild(li)
   }
@@ -210,52 +218,55 @@ const subscriptionTierGradients = [
   'rainbowText'
 ]
 
-export const createSubscriptionTierName = (product: SubscriptionProduct) => {
+const createSubscriptionTierName = (product: SubscriptionProduct) => {
   return `<span class="${subscriptionTierGradients[product.tier - 1]}">${product.name}</span>`
 }
 
-export const noSubscriptionButton = (product: SubscriptionProduct) => {
+const noSubscriptionButton = (product: SubscriptionProduct) => {
+  if (platform === 'steam') {
+    return `<button data-id="${product.id}" data-name="${product.name}" class="pseudoCoinButton steamSubscribeButton">
+      Subscribe with Steam - ${formatter.format(product.price / 100)} USD / mo
+    </button>`
+  }
+
   return `<div class="checkout-paypal" data-id="${product.id}"></div>
   <button data-id="${product.id}" data-name="${product.name}" class="pseudoCoinButton">
     ${formatter.format(product.price / 100)} USD / mo
   </button>`
 }
 
-export const downgradeButton = (product: SubscriptionProduct) => {
+const downgradeButton = (product: SubscriptionProduct) => {
   return `<button data-id="${product.id}" data-name="${product.name}" data-downgrade class="pseudoCoinButton" style="background-color: maroon">
     Downgrade
     </button>`
 }
 
-export const currentSubscriptionBox = () => {
+const currentSubscriptionBox = (sub: Exclude<SubscriptionMetadata, null>) => {
+  const endDateText = sub.endDate
+    ? `<br><span style="font-size: 0.85em">${
+      i18next.t('pseudoCoins.subscriptionRenews', { date: new Date(sub.endDate).toLocaleDateString() })
+    }</span>`
+    : ''
   return `<button data-name="current-subscription" class="pseudoCoinButton" style="background-color: #b59410">
-    You are here!
+    ${i18next.t('pseudoCoins.subscriptionYouAreHere')}${endDateText}
   </button>`
 }
 
-export const paypalCancelButton = (product: SubscriptionProduct) => {
-  return `<button data-id="${product.id}" data-name="${product.name}" data-cancel class="pseudoCoinButton" style="background-color: maroon">
-      Cancel
-    </button>`
-}
-
-export const upgradeButton = (product: SubscriptionProduct, currentSubTier: number) => {
+const upgradeButton = (product: SubscriptionProduct, currentSubTier: number) => {
   const currentPrice = subscriptionProducts.find((v) => v.tier === currentSubTier)?.price ?? 0
   return `<button data-id="${product.id}" data-name="${product.name}" data-upgrade class="pseudoCoinButton" style="background-color: green">
     ↑ (+${formatter.format((product.price - currentPrice) / 100)} USD / mo)
   </button>`
 }
 
-export const createIndividualSubscriptionHTML = (product: SubscriptionProduct, currentSubTier: number) => {
+const createIndividualSubscriptionHTML = (product: SubscriptionProduct, currentSubTier: number) => {
   const sub = getSubMetadata()
   const notSubbed = sub === null
-  const patreonSub = sub?.provider === 'patreon'
+  const subManageable = sub?.provider !== 'patreon' && sub?.provider !== 'steam'
   const nameHTML = createSubscriptionTierName(product)
 
   if (product.tier < currentSubTier) {
-    const downgradeBtn = patreonSub
-      ? '' // No downgrade button for Patreon subs
-      : downgradeButton(product)
+    const downgradeBtn = subManageable ? downgradeButton(product) : ''
     return `
       <section class="subscriptionContainer" key="${product.id}">
         <div>
@@ -269,7 +280,7 @@ export const createIndividualSubscriptionHTML = (product: SubscriptionProduct, c
         ${downgradeBtn}
       </section>`
   } else if (product.tier === currentSubTier) {
-    const currentSub = currentSubscriptionBox()
+    const currentSub = currentSubscriptionBox(sub!)
     return `
       <section class="subscriptionContainer" key="${product.id}">
         <div>
@@ -284,13 +295,8 @@ export const createIndividualSubscriptionHTML = (product: SubscriptionProduct, c
       </section>
     `
   } else if (product.tier > currentSubTier) {
-    const noSubscription = notSubbed
-      ? noSubscriptionButton(product)
-      : ''
-
-    const upgradeBtn = notSubbed || patreonSub
-      ? ''
-      : upgradeButton(product, currentSubTier)
+    const noSubscription = notSubbed ? noSubscriptionButton(product) : ''
+    const upgradeBtn = notSubbed || !subManageable ? '' : upgradeButton(product, currentSubTier)
 
     return `
       <section class="subscriptionContainer" key="${product.id}">
@@ -316,6 +322,11 @@ const manageSubscriptionButtonVisibility = (sub: SubscriptionMetadata) => {
 
   const subscriptionCancelButtons = manageSubscriptionHolder.querySelectorAll<HTMLElement>('.subscriptionCancel')
 
+  if (platform === 'steam') {
+    manageSubscriptionHolder.classList.add('none')
+    return
+  }
+
   patreonManageForm.style.display = sub === null || sub.provider === 'patreon' ? 'flex' : 'none'
   stripeManageForm.style.display = sub === null || sub.provider === 'stripe' ? 'flex' : 'none'
   paypalManageForm.style.display = sub === null || sub.provider === 'paypal' ? 'flex' : 'none'
@@ -323,7 +334,34 @@ const manageSubscriptionButtonVisibility = (sub: SubscriptionMetadata) => {
   subscriptionCancelButtons.forEach((btn) => btn.style.display = sub === null ? 'none' : 'block')
 }
 
-export const initializeSubscriptionPage = memoize(() => {
+async function submitSubscriptionSteam (productId: string) {
+  assert(platform === 'steam')
+  const { submitSteamMicroTxn } = await import('../steam/microtxn')
+
+  const fd = new FormData()
+  fd.set(productId, '1')
+  fd.set('tosAgree', 'on')
+
+  const success = await submitSteamMicroTxn(fd)
+
+  if (success) {
+    Notification('Subscription completed successfully!')
+    updateSubscriptionPage()
+  }
+}
+
+function initializeSteamSubscriptionButtons () {
+  assert(platform === 'steam')
+  document.querySelectorAll<HTMLButtonElement>('.steamSubscribeButton').forEach((button) => {
+    button.addEventListener('click', function(this: HTMLButtonElement) {
+      const productId = this.getAttribute('data-id')!
+      this.disabled = true
+      submitSubscriptionSteam(productId).finally(() => this.disabled = false)
+    })
+  })
+}
+
+const initializeSubscriptionPage = memoize(() => {
   const sub = getSubMetadata()
   manageSubscriptionButtonVisibility(sub)
 
@@ -332,13 +370,14 @@ export const initializeSubscriptionPage = memoize(() => {
     createIndividualSubscriptionHTML(product, tier)
   ).join('')
 
-  subscriptionSectionHolder!.style.display = 'grid'
+  subscriptionSectionHolder.style.display = 'grid'
 
-  document.querySelectorAll<HTMLButtonElement>('.subscriptionContainer > button[data-id]').forEach(
-    (element) => {
-      element.addEventListener('click', clickHandler)
-    }
-  )
+  document.querySelectorAll<HTMLButtonElement>('.subscriptionContainer > button[data-id]:not(.steamSubscribeButton)')
+    .forEach(
+      (element) => {
+        element.addEventListener('click', clickHandler)
+      }
+    )
 
   document.querySelectorAll<HTMLButtonElement>('.subscriptionCancel, .subscriptionWebsite').forEach(
     (element) => {
@@ -346,12 +385,16 @@ export const initializeSubscriptionPage = memoize(() => {
     }
   )
 
-  initializePayPal_Subscription()
+  if (platform === 'steam') {
+    initializeSteamSubscriptionButtons()
+  } else {
+    initializePayPal_Subscription()
+  }
 })
 
 // TODO: When I buy a subscription, cancel or change it, the page should update
 // its HTML without a full refresh, but without having to re-initialize the whole page
-export const updateSubscriptionPage = () => {
+const updateSubscriptionPage = () => {
   const sub = getSubMetadata()
   manageSubscriptionButtonVisibility(sub)
   subscriptionSectionHolder.innerHTML = ''
@@ -362,18 +405,26 @@ export const updateSubscriptionPage = () => {
     createIndividualSubscriptionHTML(product, tier)
   ).join('')
 
-  document.querySelectorAll<HTMLButtonElement>('.subscriptionContainer > button[data-id]').forEach(
-    (element) => {
-      element.addEventListener('click', clickHandler)
-    }
-  )
-  initializePayPal_Subscription()
+  document.querySelectorAll<HTMLButtonElement>('.subscriptionContainer > button[data-id]:not(.steamSubscribeButton)')
+    .forEach(
+      (element) => {
+        element.addEventListener('click', clickHandler)
+      }
+    )
+
+  if (platform === 'steam') {
+    initializeSteamSubscriptionButtons()
+  } else {
+    initializePayPal_Subscription()
+  }
 }
 
 /**
  * https://stackoverflow.com/a/69024269
  */
 export const initializePayPal_Subscription = async () => {
+  assert(platform === 'browser')
+
   const paypal = await loadScript({
     clientId: 'AS1HYTVcH3Kqt7IVgx7DkjgG8lPMZ5kyPWamSBNEowJ-AJPpANNTJKkB_mF0C4NmQxFuWQ9azGbqH2Gr',
     disableFunding: ['paylater', 'credit', 'card'] satisfies FUNDING_SOURCE[],
@@ -383,9 +434,7 @@ export const initializePayPal_Subscription = async () => {
     intent: 'subscription'
   })
 
-  const checkoutButtons = Array.from<HTMLElement>(
-    document.querySelectorAll('.subscriptionContainer > div.checkout-paypal')
-  )
+  const checkoutButtons = document.querySelectorAll<HTMLElement>('.subscriptionContainer > div.checkout-paypal')
 
   for (const element of checkoutButtons) {
     element.innerHTML = ''
@@ -416,7 +465,17 @@ export const initializePayPal_Subscription = async () => {
       },
 
       onError (error) {
-        Notification('An error with PayPal happened. More info in console.')
+        const message = []
+
+        for (const [key, value] of Object.entries(error)) {
+          message.push(`${key}: ${value}`)
+        }
+
+        if (isSynergismCC) {
+          Notification(i18next.t('pseudoCoins.error.paypalGeneric', { error: message.join(', ') }))
+        } else {
+          Notification(i18next.t('pseudoCoins.error.paypalNotSynergismCC'))
+        }
         console.log(error)
       }
     }).render(element)

@@ -1,14 +1,13 @@
 import Decimal from 'break_infinity.js'
 import i18next from 'i18next'
 import { awardUngroupedAchievement, getAchievementReward } from './Achievements'
+import { getAmbrosiaUpgradeEffects } from './BlueberryUpgrades'
 import { DOMCacheGetOrSet } from './Cache/DOM'
 import { CalcECC } from './Challenges'
-import { calculateAntSacrificeCubeBlessing, calculateObtainiumCubeBlessing } from './Cubes'
 import { BuffType, calculateEventSourceBuff } from './Event'
 import { generateAntsAndCrumbs } from './Features/Ants/AntProducers/lib/generate-ant-producers'
 import { resetPlayerRebornELODaily } from './Features/Ants/AntSacrifice/Rewards/ELO/RebornELO/player/reset'
 import { thresholdModifiers } from './Features/Ants/AntSacrifice/Rewards/ELO/RebornELO/Stages/lib/threshold'
-import { calculateAntSacrificeObtainium } from './Features/Ants/AntSacrifice/Rewards/Obtainium/calculate-obtainium'
 import { getAntUpgradeEffect } from './Features/Ants/AntUpgrades/lib/upgrade-effects'
 import { AntUpgrades } from './Features/Ants/AntUpgrades/structs/structs'
 import { addTimers, automaticTools } from './Helper'
@@ -22,7 +21,9 @@ import { quarkHandler } from './Quark'
 import { getRedAmbrosiaUpgradeEffects } from './RedAmbrosiaUpgrades'
 import { updatePrestigeCount, updateReincarnationCount, updateTranscensionCount } from './Reset'
 import { getRuneEffects, sumOfRuneLevels } from './Runes'
+import { getShopUpgradeEffects } from './Shop'
 import { getGQUpgradeEffect } from './singularity'
+import { getSingularityChallengeEffect } from './SingularityChallenges'
 import {
   allAdditiveLuckMultStats,
   allAmbrosiaBlueberryStats,
@@ -54,71 +55,138 @@ import {
   antSacrificeRewardStats,
   antSpeedStats,
   ascensionCountMultStats,
+  calculateTotalStat,
+  negativeSalvageStatMultiplier,
   negativeSalvageStats,
   offeringObtainiumTimeModifiers,
-  positiveSalvageStats,
-  statLineDecimalMultiplication
+  positiveSalvageStatMultiplier,
+  positiveSalvageStats
 } from './Statistics'
 import { format, getTimePinnedToLoadDate, player, resourceGain, saveSynergy, updateAll } from './Synergism'
-import { getTalismanEffects, toggleTalismanBuy, updateTalismanInventory } from './Talismans'
+import { toggleTalismanBuy, updateTalismanInventory } from './Talismans'
 import { clearInterval, setInterval } from './Timers'
 import { Alert, Prompt } from './UpdateHTML'
 import { findInsertionIndex } from './Utility'
 import { Globals as G } from './Variables'
 
-const CASH_GRAB_ULTRA_QUARK = 0.08
-const CASH_GRAB_ULTRA_CUBE = 1.2
-const CASH_GRAB_ULTRA_BLUEBERRY = 0.15
+// dprint-ignore
+const singQuarkMilestoneThresholds = [
+  5, 7, 10, 20, 35, 50, 65, 80, 90, 100, 121, 144, 150, 160, 166, 169, 170,
+  175, 180, 190, 196, 200, 201, 202, 203, 204, 205, 210, 213, 216, 219, 225,
+  228, 231, 234, 237, 240, 244, 248, 252, 256, 260, 264, 268, 272, 276, 280,
+  284, 288, 290
+];
 
-const EX_ULTRA_OFFERING = 0.125
-const EX_ULTRA_OBTAINIUM = 0.125
-const EX_ULTRA_CUBES = 0.125
+const challengeScoreArrays2 = [0, 10, 12, 15, 20, 30, 80, 120, 180, 300, 450]
+const challengeScoreArrays3 = [
+  0,
+  20,
+  30,
+  50,
+  100,
+  200,
+  250,
+  300,
+  400,
+  500,
+  750
+]
+const challengeScoreArrays4 = [
+  0,
+  10000,
+  10000,
+  10000,
+  10000,
+  10000,
+  2000,
+  3000,
+  4000,
+  5000,
+  7500
+]
 
-export const calculateAllCubeMultiplier = () => {
-  return allCubeStats.reduce((a, b) => a * b.stat(), 1)
+const ambrosiaLuckSingThresholds1 = [35, 42, 49, 56, 63, 70, 77]
+const ambrosiaLuckSingThresholds2 = [135, 142, 149, 156, 163, 170, 177]
+
+const derpsmithSingCounts = [
+  18,
+  38,
+  58,
+  78,
+  88,
+  98,
+  118,
+  148,
+  178,
+  188,
+  198,
+  208,
+  218,
+  228,
+  238,
+  248
+]
+
+const immaculateAlchemyThresholds = [50, 90, 130, 170, 200, 217, 235, 253, 271, 289]
+
+const inheritanceLevels = [2, 5, 10, 17, 26, 37, 50, 65, 82, 101, 220, 240, 260, 270, 277]
+const inheritanceTokenValues = [1, 10, 25, 40, 75, 100, 150, 200, 250, 300, 350, 400, 500, 600, 750]
+
+const bonusTokenLevels = [41, 58, 113, 163, 229]
+
+const offeringPotionThresholds = [
+  1,
+  10,
+  25,
+  50,
+  100,
+  500,
+  1000,
+  10000,
+  5e4,
+  1e5,
+  1e6,
+  1e7,
+  1e8,
+  1e9,
+  1e10,
+  1e11,
+  1e12,
+  1e13,
+  1e14,
+  1e15
+]
+
+const obtainiumPotionThresholds = [1, 20, 50, 250, 1000, 20000, 4e5, 1e7, 4e8, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15]
+
+export const calculateAllCubeMultiplier = () => calculateTotalStat(allCubeStats)
+export const calculateCubeMultiplier = () => calculateTotalStat(allWowCubeStats)
+
+export const calculateCubeMultiplierWithTau = () => {
+  const base = calculateCubeMultiplier()
+  const tauBonus = getGQUpgradeEffect('platonicTau', 'tauPower')
+  return Math.pow(base, tauBonus)
 }
 
-export const calculateCubeMultiplier = () => {
-  return allWowCubeStats.reduce((a, b) => a * b.stat(), 1)
-}
+export const calculateTesseractMultiplier = () => calculateTotalStat(allTesseractStats)
+export const calculateHypercubeMultiplier = () => calculateTotalStat(allHypercubeStats)
+export const calculatePlatonicMultiplier = () => calculateTotalStat(allPlatonicCubeStats)
+export const calculateHepteractMultiplier = () => calculateTotalStat(allHepteractCubeStats)
+export const calculateOcteractMultiplier = () => calculateTotalStat(allOcteractCubeStats)
 
-export const calculateTesseractMultiplier = () => {
-  return allTesseractStats.reduce((a, b) => a * b.stat(), 1)
-}
+export const calculateOfferingsDecimal = () => calculateTotalStat(allOfferingStats)
+export const calculateBaseOfferings = () => calculateTotalStat(allBaseOfferingStats)
 
-export const calculateHypercubeMultiplier = () => {
-  return allHypercubeStats.reduce((a, b) => a * b.stat(), 1)
-}
-
-export const calculatePlatonicMultiplier = () => {
-  return allPlatonicCubeStats.reduce((a, b) => a * b.stat(), 1)
-}
-
-export const calculateHepteractMultiplier = () => {
-  return allHepteractCubeStats.reduce((a, b) => a * b.stat(), 1)
-}
-
-export const calculateOcteractMultiplier = () => {
-  return allOcteractCubeStats.reduce((a, b) => a * b.stat(), 1)
-}
-
-// 'Decimal' is used for calculating stats that can exceed the 1e300 cap.
-export const calculateOfferingsDecimal = () => {
-  return allOfferingStats.reduce((a, b) => a.times(b.stat()), new Decimal(1))
-}
-
-export const calculateBaseOfferings = () => {
-  return allBaseOfferingStats.reduce((a, b) => a + b.stat(), 0)
+export const calculateGlobalTimerModifiers = (time: number, timeMultCheck: boolean) => {
+  return calculateTotalStat(offeringObtainiumTimeModifiers(time, timeMultCheck))
 }
 
 export const calculateOfferings = (timeMultUsed = true) => {
   const baseOfferings = calculateBaseOfferings()
   const timeMultiplier = timeMultUsed
-    ? offeringObtainiumTimeModifiers(player.prestigecounter, getLevelMilestone('offeringTimerScaling') === 1).reduce(
-      (a, b) => a * b.stat(),
-      1
-    )
+    ? calculateGlobalTimerModifiers(player.prestigecounter, getLevelMilestone('offeringTimerScaling') === 1)
     : 1
+
   const offeringMult = calculateOfferingsDecimal()
 
   // Exalt 8 2+ Effect
@@ -141,20 +209,9 @@ export const calculateOfferings = (timeMultUsed = true) => {
   )
 }
 
-// Ditto
-export const calculateObtainiumDecimal = () => {
-  return allObtainiumStats.reduce((a, b) => a.times(b.stat()), new Decimal(1)).times(
-    calculateObtainiumCubeBlessing()
-  )
-}
-
-export const calculateBaseObtainium = () => {
-  return allBaseObtainiumStats.reduce((a, b) => a + b.stat(), 0)
-}
-
-export const calculateObtainiumDRIgnoreMult = () => {
-  return allObtainiumIgnoreDRStats.reduce((a, b) => a * b.stat(), 1)
-}
+export const calculateObtainiumDecimal = () => calculateTotalStat(allObtainiumStats)
+export const calculateBaseObtainium = () => calculateTotalStat(allBaseObtainiumStats)
+export const calculateObtainiumDRIgnoreMult = () => calculateTotalStat(allObtainiumIgnoreDRStats)
 
 /**
  * @param timeMultUsed Default true. If false, gives multiplier as if time multiplier was 1
@@ -173,8 +230,7 @@ export const calculateObtainium = (timeMultUsed = true) => {
 
   // Reincarnation Timer Effects (Including HALF MIND)
   const timeMultiplier = timeMultUsed
-    ? offeringObtainiumTimeModifiers(player.reincarnationcounter, player.reincarnationCount >= 5)
-      .reduce((a, b) => a * b.stat(), 1)
+    ? calculateGlobalTimerModifiers(player.reincarnationcounter, player.reincarnationCount >= 5)
     : 1
 
   const baseMults = calculateObtainiumDecimal()
@@ -200,57 +256,31 @@ export const calculateObtainium = (timeMultUsed = true) => {
   return Decimal.max(base, total)
 }
 
-export const calculateFastForwardResourcesGlobal = (
-  resetTime: number,
-  fastForwardAmount: Decimal,
+const calculateFastForwardResourcesGlobal = (
+  fastForwardAmount: number,
   resourceMult: Decimal,
-  baseResource: number
+  baseResource: number,
+  speedMult?: number
 ) => {
-  // We're going to use the log trick to account for the fact that resourceMult * timeMult can still be >1e300
-  // Even if timeMult is very small.
-
-  // Math to compute the change in multiplier based on time
-  // The amount of offerings to give is proportional to the difference in
-  // Time Multipliers.
-  let timeMultiplier: Decimal = new Decimal('1')
-
-  const deltaTime = fastForwardAmount.times(
-    getGQUpgradeEffect('halfMind') ? 10 : calculateGlobalSpeedMult()
-  )
-
-  // Build approximations through direct computation of the derivative of time multiplier
-  // And then multiplying by deltaTime, so basically a linear approximation (See: Calculus)
-
-  // In order for the time multiplier to not decrease as your resetTime increases, while accurately portraying
-  //  take the min of
-  // two approximations: one with quadratic penalty (if less than threshold) and that of linear penalty
-  // Use the derivative of the quadratic part
-
-  timeMultiplier = Decimal.min(
-    deltaTime.times(2 * resetTime).div(resetTimeThreshold() ** 2),
-    deltaTime.div(resetTimeThreshold())
-  )
-
-  // Correct multiplier if half mind is purchased
-  timeMultiplier.times(getGQUpgradeEffect('halfMind') ? calculateGlobalSpeedMult() / 10 : 1)
-
-  return Decimal.max(fastForwardAmount.times(baseResource), resourceMult.times(timeMultiplier))
+  const globalSpeedMult = speedMult ?? calculateGlobalSpeedMult()
+  const deltaTime = Decimal.fromNumber(fastForwardAmount).times(globalSpeedMult).div(G.GLOBAL_RESET_THRESHOLD)
+  return Decimal.max(baseResource * fastForwardAmount, resourceMult.times(deltaTime))
 }
 
-export const calculatePotionValue = (resetTime: number, resourceMult: Decimal, baseResource: number) => {
-  const potionTimeValue = new Decimal(7200)
-  const fastForwardMult = calculateFastForwardResourcesGlobal(resetTime, potionTimeValue, resourceMult, baseResource)
-  const potionMultipliers = getGQUpgradeEffect('potionBuff')
-    * getGQUpgradeEffect('potionBuff2')
-    * getGQUpgradeEffect('potionBuff3')
-    * getOcteractUpgradeEffect('octeractAutoPotionEfficiency')
+export const calculatePotionValue = (resourceMult: Decimal, baseResource: number) => {
+  const potionTimeValue = 7_200
+  const fastForwardMult = calculateFastForwardResourcesGlobal(potionTimeValue, resourceMult, baseResource)
+  const potionMultipliers = getGQUpgradeEffect('potionBuff', 'potionPowerMult')
+    * getGQUpgradeEffect('potionBuff2', 'potionPowerMult')
+    * getGQUpgradeEffect('potionBuff3', 'potionPowerMult')
+    * getOcteractUpgradeEffect('octeractAutoPotionEfficiency', 'potionPowerMult')
 
   return fastForwardMult.times(potionMultipliers)
 }
 
 export const calculateResearchAutomaticObtainium = (deltaTime: number) => {
   if (player.currentChallenge.ascension === 14) {
-    return new Decimal('0')
+    return Decimal.fromString('0')
   }
 
   const multiplier = 0.5 * player.researches[61]
@@ -258,46 +288,37 @@ export const calculateResearchAutomaticObtainium = (deltaTime: number) => {
     + 0.8 * player.cubeUpgrades[3]
 
   if (multiplier === 0) {
-    return new Decimal('0')
+    return Decimal.fromString('0')
   }
 
   const useTimer = false
   const resourceMult = calculateObtainium(useTimer)
   const globalSpeedMult = calculateGlobalSpeedMult()
-  const resetTimeDivisor = resetTimeThreshold()
-  const timePenaltyMult = Math.min(1, player.reincarnationcounter / resetTimeDivisor)
-
   const baseObtainium = calculateBaseObtainium()
-  const nonBaseValue = resourceMult.times(globalSpeedMult).times(timePenaltyMult)
-  let nonBaseAntValue = new Decimal(0)
+
+  const researchVal = calculateFastForwardResourcesGlobal(deltaTime, resourceMult, baseObtainium, globalSpeedMult)
+
+  let antVal = new Decimal(0)
   if (player.cubeUpgrades[47] > 0) {
     const stageMod = thresholdModifiers().antSacrificeObtainiumMult
-    const antMult = calculateAntSacrificeObtainium(stageMod, useTimer)
-    const antTimePenaltyMult = Math.min(1, player.antSacrificeTimer / resetTimeDivisor)
-    nonBaseAntValue = antMult.times(globalSpeedMult).times(antTimePenaltyMult)
+    const antSacMult = calculateAntSacrificeMultiplier().times(stageMod)
+    antVal = calculateFastForwardResourcesGlobal(
+      deltaTime,
+      resourceMult.times(antSacMult),
+      baseObtainium,
+      globalSpeedMult
+    )
   }
 
-  return Decimal.max(baseObtainium, Decimal.max(nonBaseValue, nonBaseAntValue)).times(deltaTime).div(resetTimeDivisor)
-    .times(multiplier)
+  return Decimal.max(researchVal, antVal).times(multiplier)
 }
 
-export const calculateQuarkMultiplier = () => {
-  return allQuarkStats.reduce((a, b) => a * b.stat(), 1)
-}
+export const calculateQuarkMultiplier = () => calculateTotalStat(allQuarkStats)
 
-export const calculateAntSacrificeMultiplier = () => {
-  return antSacrificeRewardStats.reduce((a, b) => a.times(b.stat()), new Decimal(1)).times(
-    calculateAntSacrificeCubeBlessing()
-  )
-}
+export const calculateAntSacrificeMultiplier = () => calculateTotalStat(antSacrificeRewardStats)
 
-export const calculateGlobalSpeedDRIgnoreMult = () => {
-  return allGlobalSpeedIgnoreDRStats.reduce((a, b) => a * b.stat(), 1)
-}
-
-export const calculateGlobalSpeedDREnabledMult = () => {
-  return allGlobalSpeedStats.reduce((a, b) => a * b.stat(), 1)
-}
+export const calculateGlobalSpeedDRIgnoreMult = () => calculateTotalStat(allGlobalSpeedIgnoreDRStats)
+export const calculateGlobalSpeedDREnabledMult = () => calculateTotalStat(allGlobalSpeedStats)
 
 export const calculateGlobalSpeedMult = () => {
   let normalMult = calculateGlobalSpeedDREnabledMult()
@@ -323,9 +344,7 @@ export const calculateGlobalSpeedMult = () => {
   return totalTimeMultiplier
 }
 
-export const calculateRawAscensionSpeedMult = () => {
-  return allAscensionSpeedStats.reduce((a, b) => a * b.stat(), 1)
-}
+export const calculateRawAscensionSpeedMult = () => calculateTotalStat(allAscensionSpeedStats)
 
 export const calculateAscensionSpeedMult = () => {
   let base = calculateRawAscensionSpeedMult()
@@ -341,14 +360,8 @@ export const calculateAscensionSpeedMult = () => {
   return base
 }
 
-export const calculateAmbrosiaAdditiveLuckMult = () => {
-  return allAdditiveLuckMultStats.reduce((a, b) => a + b.stat(), 0)
-}
-
-export const calculateAmbrosiaLuckRaw = () => {
-  return allAmbrosiaLuckStats.reduce((a, b) => a + b.stat(), 0)
-}
-
+export const calculateAmbrosiaAdditiveLuckMult = () => calculateTotalStat(allAdditiveLuckMultStats)
+export const calculateAmbrosiaLuckRaw = () => calculateTotalStat(allAmbrosiaLuckStats)
 export const calculateAmbrosiaLuck = () => {
   const rawLuck = calculateAmbrosiaLuckRaw()
   const multiplier = calculateAmbrosiaAdditiveLuckMult()
@@ -356,47 +369,26 @@ export const calculateAmbrosiaLuck = () => {
   return rawLuck * multiplier
 }
 
-export const calculateBlueberryInventory = () => {
-  return allAmbrosiaBlueberryStats.reduce((a, b) => a + b.stat(), 0)
-}
-
-export const calculateAmbrosiaGenerationSpeedRaw = () => {
-  return allAmbrosiaGenerationSpeedStats.reduce((a, b) => a * b.stat(), 1)
-}
-
+export const calculateBlueberryInventory = () => calculateTotalStat(allAmbrosiaBlueberryStats)
+export const calculateAmbrosiaGenerationSpeedRaw = () => calculateTotalStat(allAmbrosiaGenerationSpeedStats)
 export const calculateAmbrosiaGenerationSpeed = () => {
   const rawSpeed = calculateAmbrosiaGenerationSpeedRaw()
   const blueberries = calculateBlueberryInventory()
   return rawSpeed * blueberries
 }
 
-export const calculatePowderConversion = () => {
-  return allPowderMultiplierStats.reduce((a, b) => a * b.stat(), 1)
-}
+export const calculatePowderConversion = () => calculateTotalStat(allPowderMultiplierStats)
 
-export const calculateGoldenQuarks = () => {
-  return allGoldenQuarkMultiplierStats.reduce((a, b) => a * b.stat(), 1)
-}
+export const calculateGoldenQuarks = () => calculateTotalStat(allGoldenQuarkMultiplierStats)
+export const calculateGoldenQuarkCost = () => calculateTotalStat(allGoldenQuarkPurchaseCostStats)
 
-export const calculateGoldenQuarkCost = () => {
-  return allGoldenQuarkPurchaseCostStats.reduce((a, b) => a * b.stat(), 1)
-}
+export const calculateLuckConversion = () => calculateTotalStat(allLuckConversionStats)
 
-export const calculateLuckConversion = () => {
-  return allLuckConversionStats.reduce((a, b) => a + b.stat(), 0)
-}
+export const calculateRedAmbrosiaLuck = () => calculateTotalStat(allRedAmbrosiaLuckStats)
 
-export const calculateRedAmbrosiaLuck = () => {
-  return allRedAmbrosiaLuckStats.reduce((a, b) => a + b.stat(), 0)
-}
+export const calculateRedAmbrosiaGenerationSpeed = () => calculateTotalStat(allRedAmbrosiaGenerationSpeedStats)
 
-export const calculateRedAmbrosiaGenerationSpeed = () => {
-  return allRedAmbrosiaGenerationSpeedStats.reduce((a, b) => a * b.stat(), 1)
-}
-
-export const calculateFreeShopInfinityUpgrades = () => {
-  return allShopTablets.reduce((a, b) => a + b.stat(), 0)
-}
+export const calculateFreeShopInfinityUpgrades = () => calculateTotalStat(allShopTablets)
 
 export const calculateTotalCoinOwned = () => {
   return player.firstOwnedCoin
@@ -487,18 +479,8 @@ export const calculateAcceleratorMultiplier = () => {
   }
 }
 
-export const calculatePositiveSalvageMultiplier = () => {
-  const posSalvagePerkSings = [230, 245, 260, 275, 290]
-  let multiplier = 1 + posSalvagePerkSings.filter((x) => x <= player.highestSingularityCount).length / 100
-  multiplier += getTalismanEffects('achievement').positiveSalvageMult
-
-  return multiplier
-}
-
-export const calculateRawPositiveSalvage = () => {
-  return positiveSalvageStats.reduce((a, b) => a + b.stat(), 0)
-}
-
+export const calculatePositiveSalvageMultiplier = () => calculateTotalStat(positiveSalvageStatMultiplier)
+export const calculateRawPositiveSalvage = () => calculateTotalStat(positiveSalvageStats)
 export const calculatePositiveSalvage = () => {
   if (player.singularityChallenges.taxmanLastStand.enabled) {
     const baseSalvage = 100
@@ -510,17 +492,8 @@ export const calculatePositiveSalvage = () => {
   return calculateRawPositiveSalvage() * calculatePositiveSalvageMultiplier()
 }
 
-export const calculateNegativeSalvageMultiplier = () => {
-  const negSalvagePerkSings = [75, 85, 105, 125, 155, 185, 215, 245, 260, 275]
-  let multiplier = 1 - negSalvagePerkSings.filter((x) => x <= player.highestSingularityCount).length / 100
-  multiplier += getTalismanEffects('achievement').negativeSalvageMult
-  return multiplier
-}
-
-export const calculateRawNegativeSalvage = () => {
-  return negativeSalvageStats.reduce((a, b) => a + b.stat(), 0)
-}
-
+export const calculateNegativeSalvageMultiplier = () => calculateTotalStat(negativeSalvageStatMultiplier)
+export const calculateRawNegativeSalvage = () => calculateTotalStat(negativeSalvageStats)
 export const calculateNegativeSalvage = () => {
   return calculateRawNegativeSalvage() * calculateNegativeSalvageMultiplier()
 }
@@ -539,9 +512,7 @@ export const calculateSalvageRuneEXPMultiplier = (salvageVal: number | undefined
   return Decimal.pow(10, salvage / 30)
 }
 
-export const calculateRawAntSpeedMult = () => {
-  return statLineDecimalMultiplication(antSpeedStats)
-}
+export const calculateRawAntSpeedMult = () => calculateTotalStat(antSpeedStats)
 
 export const calculateActualAntSpeedMult = () => {
   const base = calculateRawAntSpeedMult()
@@ -694,7 +665,7 @@ export const calculateOffline = (forceTime = 0, fromTips = false) => {
     // Auto Offerings
     automaticTools('addOfferings', timeTick)
     // Auto Rune Sacrifice Stuff
-    if (player.shopUpgrades.offeringAuto > 0 && player.autoSacrificeToggle) {
+    if (getShopUpgradeEffects('offeringAuto', 'autoRune') && player.autoSacrificeToggle) {
       automaticTools('runeSacrifice', timeTick)
     }
 
@@ -855,7 +826,7 @@ export const calculateTotalOcteractCubeBonus = () => {
     const bonus = 1 + (2 / 1000) * player.totalWowOcteracts // At 1,000 returns 3
     return bonus > 1.00001 ? bonus : 1
   } else {
-    const power = 2 + +player.singularityChallenges.noOcteracts.rewards.octeractPow
+    const power = 2 + getSingularityChallengeEffect('noOcteracts', 'octeractPow')
     return 3 * Math.pow(Math.log10(player.totalWowOcteracts) - 2, power) // At 1,000 returns 3
   }
 }
@@ -873,90 +844,28 @@ export const calculateTotalOcteractQuarkBonus = () => {
 }
 
 export const calculateTotalOcteractOfferingBonus = () => {
-  if (!player.singularityChallenges.noOcteracts.rewards.offeringBonus) {
+  if (!getSingularityChallengeEffect('noOcteracts', 'offeringBonus')) {
     return 1
   }
   return Math.pow(calculateTotalOcteractCubeBonus(), 1.25)
 }
 
 export const calculateTotalOcteractObtainiumBonus = () => {
-  if (!player.singularityChallenges.noOcteracts.rewards.obtainiumBonus) {
+  if (!getSingularityChallengeEffect('noOcteracts', 'obtainiumBonus')) {
     return 1
   }
   return Math.pow(calculateTotalOcteractCubeBonus(), 1.25)
 }
 
-export const calculateLimitedAscensionsDebuff = () => {
-  if (!player.singularityChallenges.limitedAscensions.enabled) {
-    return 1
-  } else {
-    let exponent = player.ascensionCount
-      - Math.max(
-        0,
-        20 - player.singularityChallenges.limitedAscensions.completions
-      )
-    exponent = Math.max(0, exponent)
-    return Math.pow(2, exponent)
-  }
-}
-
 export const calculateSingularityQuarkMilestoneMultiplier = () => {
   let multiplier = 1
-  // dprint-ignore
-  const singThresholds = [
-    5, 7, 10, 20, 35, 50, 65, 80, 90, 100, 121, 144, 150, 160, 166, 169, 170,
-    175, 180, 190, 196, 200, 201, 202, 203, 204, 205, 210, 213, 216, 219, 225,
-    228, 231, 234, 237, 240, 244, 248, 252, 256, 260, 264, 268, 272, 276, 280,
-    284, 288, 290
-  ];
-  for (const sing of singThresholds) {
+  for (const sing of singQuarkMilestoneThresholds) {
     if (player.singularityCount >= sing) {
       multiplier *= 1.05
     }
   }
 
   return multiplier
-}
-
-// If you want to sum from a baseline level i to the maximum buyable level n, what would the cost be and how many levels would you get?
-export const calculateSummationLinear = (
-  baseLevel: number,
-  baseCost: number,
-  resourceAvailable: number,
-  differenceCap = 1e9
-): [number, number] => {
-  const subtractCost = (baseCost * baseLevel * (1 + baseLevel)) / 2
-  const buyToLevel = Math.min(
-    baseLevel + differenceCap,
-    Math.floor(
-      -1 / 2
-        + Math.sqrt(1 / 4 + (2 * (resourceAvailable + subtractCost)) / baseCost)
-    )
-  )
-  const realCost = (baseCost * buyToLevel * (1 + buyToLevel)) / 2 - subtractCost
-
-  return [buyToLevel, realCost]
-}
-
-// If you want to sum from a baseline level i to the maximum buyable level n, what would the cost be and how many levels would you get?
-export const calculateSummationLinearDecimal = (
-  baseLevel: Decimal,
-  baseCost: Decimal,
-  resourceAvailable: Decimal,
-  differenceCap = new Decimal(1e9)
-): [Decimal, Decimal] => {
-  const subtractCost = baseCost.times(baseLevel).times(baseLevel.plus(1)).div(2)
-  const buyToLevel = Decimal.min(
-    baseLevel.plus(differenceCap),
-    Decimal.floor(
-      Decimal.sqrt((resourceAvailable.plus(subtractCost)).times(2).div(baseCost).plus(1 / 4)).minus(1 / 2)
-    )
-  )
-
-  const realCost = baseCost.times(buyToLevel).times(buyToLevel.plus(1)).div(2).minus(subtractCost)
-  // const realCost = (baseCost * buyToLevel * (1 + buyToLevel)) / 2 - subtractCost
-
-  return [buyToLevel, realCost]
 }
 
 // If you want to sum from a baseline level baseLevel to some level where the cost per level is base * (1 + level * diffPerLevel), this finds out how many total levels you can buy.
@@ -999,7 +908,7 @@ export const calculateSummationNonLinear = (
  * @param n A nonnegative integer
  * @returns The sum of the first n positive cubes, 0 if n = 0, or -1 otherwise.
  */
-export const calculateSummationCubic = (n: number) => {
+const calculateSummationCubic = (n: number) => {
   if (n < 0) {
     return -1
   }
@@ -1018,7 +927,7 @@ export const calculateSummationCubic = (n: number) => {
  * @param positive Boolean which if true makes solution use positive discriminant.
  * @returns Positive root of the quadratic, if it exists, and positive is true, otherwise false
  */
-export const solveQuadratic = (
+const solveQuadratic = (
   a: number,
   b: number,
   c: number,
@@ -1098,12 +1007,12 @@ export const calculateCubicSumData = (
     own function (specifically: calc of effective score and other global multipliers) to make it easy.
 */
 
-export const computeAscensionScoreBonusMultiplier = () => {
+const computeAscensionScoreBonusMultiplier = () => {
   let multiplier = 1
   multiplier *= G.challenge15Rewards.score.value
   multiplier *= calculateAscensionScorePlatonicBlessing()
   multiplier *= player.campaigns.ascensionScoreMultiplier
-  multiplier *= getRuneEffects('finiteDescent').ascensionScore
+  multiplier *= getRuneEffects('finiteDescent', 'ascensionScore')
   if (player.cubeUpgrades[21] > 0) {
     multiplier *= 1 + 0.05 * player.cubeUpgrades[21]
   }
@@ -1114,6 +1023,7 @@ export const computeAscensionScoreBonusMultiplier = () => {
     multiplier *= 1 + 0.05 * player.cubeUpgrades[41]
   }
   multiplier *= +getAchievementReward('ascensionScore')
+  multiplier *= getGQUpgradeEffect('masterPack', 'ascensionScoreMult')
   if (G.isEvent) {
     multiplier *= 1 + calculateEventBuff(BuffType.AscensionScore)
   }
@@ -1126,38 +1036,11 @@ export const calculateAscensionScore = () => {
   const corruptionMultiplier = player.corruptions.used.totalCorruptionAscensionMultiplier
   let effectiveScore = 0
 
-  let bonusLevel = getGQUpgradeEffect('corruptionFifteen')
-  bonusLevel += +player.singularityChallenges.oneChallengeCap.rewards.freeCorruptionLevel
+  // let bonusLevel = getGQUpgradeEffect('corruptionFifteen')
+  // bonusLevel += +player.singularityChallenges.oneChallengeCap.rewards.freeCorruptionLevel
 
   // Init Arrays with challenge values :)
   const challengeScoreArrays1 = [0, 8, 10, 12, 15, 20, 60, 80, 120, 180, 300]
-  const challengeScoreArrays2 = [0, 10, 12, 15, 20, 30, 80, 120, 180, 300, 450]
-  const challengeScoreArrays3 = [
-    0,
-    20,
-    30,
-    50,
-    100,
-    200,
-    250,
-    300,
-    400,
-    500,
-    750
-  ]
-  const challengeScoreArrays4 = [
-    0,
-    10000,
-    10000,
-    10000,
-    10000,
-    10000,
-    2000,
-    3000,
-    4000,
-    5000,
-    7500
-  ]
 
   challengeScoreArrays1[1] += player.cubeUpgrades[56]
   challengeScoreArrays1[2] += player.cubeUpgrades[56]
@@ -1203,11 +1086,11 @@ export const calculateAscensionScore = () => {
     player.highestchallengecompletions[10]
   )
   // Corruption Multiplier is the product of all Corruption Score multipliers based on used corruptions
-  let bonusVal = getGQUpgradeEffect('advancedPack')
-    ? 0.33
-    : 0
-  bonusVal += +player.singularityChallenges.oneChallengeCap.rewards.corrScoreIncrease
-  bonusVal += 0.3 * player.cubeUpgrades[74]
+  // let bonusVal = getGQUpgradeEffect('advancedPack')
+  //   ? 0.33
+  //   : 0
+  // bonusVal += +player.singularityChallenges.oneChallengeCap.rewards.corrScoreIncrease
+  // bonusVal += 0.3 * player.cubeUpgrades[74]
 
   const bonusMultiplier = computeAscensionScoreBonusMultiplier()
 
@@ -1216,9 +1099,7 @@ export const calculateAscensionScore = () => {
     effectiveScore = Math.pow(effectiveScore, 0.5) * Math.pow(1e23, 0.5)
   }
 
-  getGQUpgradeEffect('expertPack')
-    ? (effectiveScore *= 1.5)
-    : (effectiveScore *= 1)
+  effectiveScore *= getGQUpgradeEffect('expertPack', 'ascensionScoreMult')
 
   return {
     baseScore,
@@ -1229,8 +1110,6 @@ export const calculateAscensionScore = () => {
 }
 
 export const CalcCorruptionStuff = () => {
-  let cubeBank = 0
-  let challengeModifier = 1
   const scores = calculateAscensionScore()
 
   const baseScore = scores.baseScore
@@ -1238,26 +1117,8 @@ export const CalcCorruptionStuff = () => {
   const bonusMultiplier = scores.bonusMultiplier
   const effectiveScore = scores.effectiveScore
 
-  for (let i = 1; i <= 10; i++) {
-    challengeModifier = i >= 6 ? 2 : 1
-    cubeBank += challengeModifier * player.highestchallengecompletions[i]
-  }
-
-  cubeBank += getAntUpgradeEffect(AntUpgrades.AscensionScore).cubesBanked
-
-  const oneMindModifier = getGQUpgradeEffect('oneMind')
-    ? calculateAscensionSpeedMult() / 10
-    : 1
-
   // Calculation of Cubes :)
-  let cubeGain = cubeBank
-  cubeGain *= calculateCubeMultiplier()
-  cubeGain *= oneMindModifier
-
-  const bonusCubeExponent = getGQUpgradeEffect('platonicTau')
-    ? 1.01
-    : 1
-  cubeGain = Math.pow(cubeGain, bonusCubeExponent)
+  const cubeGain = calculateCubeMultiplierWithTau()
 
   // Calculation of Tesseracts :))
   let tesseractGain = 1
@@ -1265,17 +1126,14 @@ export const CalcCorruptionStuff = () => {
     tesseractGain += 0.5
   }
   tesseractGain *= calculateTesseractMultiplier()
-  tesseractGain *= oneMindModifier
 
   // Calculation of Hypercubes :)))
   let hypercubeGain = effectiveScore >= 1e9 ? 1 : 0
   hypercubeGain *= calculateHypercubeMultiplier()
-  hypercubeGain *= oneMindModifier
 
   // Calculation of Platonic Cubes :))))
   let platonicGain = effectiveScore >= 2.666e12 ? 1 : 0
   platonicGain *= calculatePlatonicMultiplier()
-  platonicGain *= oneMindModifier
 
   // Calculation of Hepteracts :)))))
   let hepteractGain = G.challenge15Rewards.hepteractsUnlocked.value
@@ -1283,10 +1141,22 @@ export const CalcCorruptionStuff = () => {
     ? 1
     : 0
   hepteractGain *= calculateHepteractMultiplier()
-  hepteractGain *= oneMindModifier
 
-  return [
-    cubeBank,
+  return {
+    wowCubes: Math.min(1e300, Math.floor(cubeGain)),
+    wowTesseracts: Math.min(1e300, Math.max(player.singularityCount, Math.floor(tesseractGain))),
+    wowHypercubes: Math.min(1e300, Math.floor(hypercubeGain)),
+    wowPlatonicCubes: Math.min(1e300, Math.floor(platonicGain)),
+    wowHepteracts: Math.min(1e300, Math.floor(hepteractGain)),
+    baseScore: Math.floor(baseScore),
+    bonusMultiplier: bonusMultiplier,
+    corruptionMultiplier: corruptionMultiplier,
+    effectiveScore: Math.floor(effectiveScore)
+  }
+  /*return [
+    // WTF IS THIS...
+    // Also, I don't think the first element of this array is used anywhere. So stupid
+    cubeGain,
     Math.floor(baseScore),
     corruptionMultiplier,
     Math.floor(effectiveScore),
@@ -1299,17 +1169,14 @@ export const CalcCorruptionStuff = () => {
     Math.min(1e300, Math.floor(platonicGain)),
     Math.min(1e300, Math.floor(hepteractGain)),
     bonusMultiplier
-  ]
+  ]*/
 }
 
 export const calculateAscensionCount = () => {
   if (player.singularityChallenges.limitedAscensions.enabled) {
     return 1
   }
-  return Math.floor(ascensionCountMultStats.reduce(
-    (a, b) => a * b.stat(),
-    1
-  ))
+  return calculateTotalStat(ascensionCountMultStats)
 }
 
 export const calculateCubeQuarkMultiplier = () => {
@@ -1372,7 +1239,7 @@ export const calculateCubeQuarkMultiplier = () => {
         1e8
       )
       - 11)
-    * (1 + (1 / 500) * player.shopUpgrades.cubeToQuarkAll)
+    * getShopUpgradeEffects('cubeToQuarkAll', 'quarkMult')
     * (player.autoWarpCheck ? 1 + player.dailyPowderResetUses : 1)
   )
 }
@@ -1398,16 +1265,14 @@ export const calculateBaseGoldenQuarks = (singularity: number) => {
 
 export const calculateSingularityAmbrosiaLuckMilestoneBonus = () => {
   let bonus = 0
-  const singThresholds1 = [35, 42, 49, 56, 63, 70, 77]
-  const singThresholds2 = [135, 142, 149, 156, 163, 170, 177]
 
-  for (const sing of singThresholds1) {
+  for (const sing of ambrosiaLuckSingThresholds1) {
     if (player.highestSingularityCount >= sing) {
       bonus += 5
     }
   }
 
-  for (const sing of singThresholds2) {
+  for (const sing of ambrosiaLuckSingThresholds2) {
     if (player.highestSingularityCount >= sing) {
       bonus += 6
     }
@@ -1416,53 +1281,35 @@ export const calculateSingularityAmbrosiaLuckMilestoneBonus = () => {
   return bonus
 }
 
-export const calculateAmbrosiaGenerationShopUpgrade = () => {
-  return (
-    (1 + player.shopUpgrades.shopAmbrosiaGeneration1 / 100)
-    * (1 + player.shopUpgrades.shopAmbrosiaGeneration2 / 100)
-    * (1 + player.shopUpgrades.shopAmbrosiaGeneration3 / 100)
-    * (1 + player.shopUpgrades.shopAmbrosiaGeneration4 / 1000)
-  )
-}
-
-export const calculateAmbrosiaLuckShopUpgrade = () => {
-  return (
-    2 * player.shopUpgrades.shopAmbrosiaLuck1
-    + 2 * player.shopUpgrades.shopAmbrosiaLuck2
-    + 2 * player.shopUpgrades.shopAmbrosiaLuck3
-    + 0.6 * player.shopUpgrades.shopAmbrosiaLuck4
-  )
-}
-
 export const calculateAmbrosiaGenerationSingularityUpgrade = () => {
-  return getGQUpgradeEffect('singAmbrosiaGeneration')
-    * getGQUpgradeEffect('singAmbrosiaGeneration2')
-    * getGQUpgradeEffect('singAmbrosiaGeneration3')
-    * getGQUpgradeEffect('singAmbrosiaGeneration4')
+  return getGQUpgradeEffect('singAmbrosiaGeneration', 'ambrosiaBarSpeedMult')
+    * getGQUpgradeEffect('singAmbrosiaGeneration2', 'ambrosiaBarSpeedMult')
+    * getGQUpgradeEffect('singAmbrosiaGeneration3', 'ambrosiaBarSpeedMult')
+    * getGQUpgradeEffect('singAmbrosiaGeneration4', 'ambrosiaBarSpeedMult')
 }
 
 export const calculateAmbrosiaLuckSingularityUpgrade = () => {
-  return getGQUpgradeEffect('singAmbrosiaLuck')
-    + getGQUpgradeEffect('singAmbrosiaLuck2')
-    + getGQUpgradeEffect('singAmbrosiaLuck3')
-    + getGQUpgradeEffect('singAmbrosiaLuck4')
+  return getGQUpgradeEffect('singAmbrosiaLuck', 'ambrosiaLuck')
+    + getGQUpgradeEffect('singAmbrosiaLuck2', 'ambrosiaLuck')
+    + getGQUpgradeEffect('singAmbrosiaLuck3', 'ambrosiaLuck')
+    + getGQUpgradeEffect('singAmbrosiaLuck4', 'ambrosiaLuck')
 }
 
 export const calculateAmbrosiaGenerationOcteractUpgrade = () => {
   return (
-    getOcteractUpgradeEffect('octeractAmbrosiaGeneration')
-    * getOcteractUpgradeEffect('octeractAmbrosiaGeneration2')
-    * getOcteractUpgradeEffect('octeractAmbrosiaGeneration3')
-    * getOcteractUpgradeEffect('octeractAmbrosiaGeneration4')
+    getOcteractUpgradeEffect('octeractAmbrosiaGeneration', 'ambrosiaBarSpeedMult')
+    * getOcteractUpgradeEffect('octeractAmbrosiaGeneration2', 'ambrosiaBarSpeedMult')
+    * getOcteractUpgradeEffect('octeractAmbrosiaGeneration3', 'ambrosiaBarSpeedMult')
+    * getOcteractUpgradeEffect('octeractAmbrosiaGeneration4', 'ambrosiaBarSpeedMult')
   )
 }
 
 export const calculateAmbrosiaLuckOcteractUpgrade = () => {
   return (
-    getOcteractUpgradeEffect('octeractAmbrosiaLuck')
-    + getOcteractUpgradeEffect('octeractAmbrosiaLuck2')
-    + getOcteractUpgradeEffect('octeractAmbrosiaLuck3')
-    + getOcteractUpgradeEffect('octeractAmbrosiaLuck4')
+    getOcteractUpgradeEffect('octeractAmbrosiaLuck', 'ambrosiaLuck')
+    + getOcteractUpgradeEffect('octeractAmbrosiaLuck2', 'ambrosiaLuck')
+    + getOcteractUpgradeEffect('octeractAmbrosiaLuck3', 'ambrosiaLuck')
+    + getOcteractUpgradeEffect('octeractAmbrosiaLuck4', 'ambrosiaLuck')
   )
 }
 
@@ -1495,28 +1342,30 @@ export const calculateToNextThreshold = () => {
 }
 
 export const calculateRequiredBlueberryTime = () => {
-  let val = G.TIME_PER_AMBROSIA // Currently 30
+  let val = G.TIME_PER_AMBROSIA // Currently 45
+  val += Math.floor(player.lifetimeAmbrosia / 300)
 
-  val += Math.floor(player.lifetimeAmbrosia / 500)
-
-  const exalt5Comps = player.singularityChallenges.noAmbrosiaUpgrades.completions
-  const acceleratorMult = 1 - 0.004 * exalt5Comps * player.shopUpgrades.shopAmbrosiaAccelerator
+  const acceleratorMult = getShopUpgradeEffects('shopAmbrosiaAccelerator', 'ambrosiaPointRequirementMult')
+  const brickOfLeadMult = getAmbrosiaUpgradeEffects('ambrosiaBrickOfLead', 'barRequirementMult')
 
   val *= acceleratorMult
-  val = Math.ceil(val)
+  val *= brickOfLeadMult
 
-  const thresholds = calculateNumberOfThresholds()
-  const thresholdBase = 2
-  val *= Math.pow(thresholdBase, thresholds)
-  return player.ambbar == true ? 30 : val
+  if (player.lifetimeAmbrosia >= 10000) {
+    const extraScalingPower = Math.log10(4)
+    val *= Math.pow(player.lifetimeAmbrosia / 10000, extraScalingPower)
+    return Math.ceil(val)
+  } else {
+    return val
+  }
 }
 
 export const calculateRequiredRedAmbrosiaTime = () => {
   let val = G.TIME_PER_RED_AMBROSIA // Currently 100,000
   val += 200 * player.lifetimeRedAmbrosia
 
-  const max = 1e6 * +player.singularityChallenges.limitedTime.rewards.barRequirementMultiplier
-  val *= +player.singularityChallenges.limitedTime.rewards.barRequirementMultiplier
+  const max = 1e6 * getSingularityChallengeEffect('limitedTime', 'barRequirementMultiplier')
+  val *= getSingularityChallengeEffect('limitedTime', 'barRequirementMultiplier')
 
   return player.ambbar == true ? 1e5    : Math.min(max, val)
 } 
@@ -1566,46 +1415,37 @@ export const calculateAmbrosiaQuarkMult = () => {
   return multiplier
 }
 
-export const calculateCashGrabBonus = (extra: number) => {
-  return 1 + player.shopUpgrades.shopCashGrabUltra * extra * Math.min(1, Math.pow(player.lifetimeAmbrosia / 1e7, 1 / 3))
+export const calculateExalt3AscensionLimit = (comps: number) => {
+  return Math.max(15 - comps * 2, 0)
 }
 
-export const calculateCashGrabBlueberryBonus = () => {
-  return calculateCashGrabBonus(CASH_GRAB_ULTRA_BLUEBERRY)
+export const calculateExalt3Penalty = () => {
+  const ascensionLimit = calculateExalt3AscensionLimit(player.singularityChallenges.limitedAscensions.completions)
+  const ascensions = player.ascensionCount
+  if (!player.singularityChallenges.limitedAscensions.enabled) {
+    return 1
+  } else {
+    return Math.pow(2, Math.max(ascensions - ascensionLimit, 0))
+  }
 }
 
-export const calculateCashGrabCubeBonus = () => {
-  return calculateCashGrabBonus(CASH_GRAB_ULTRA_CUBE)
-}
-
-export const calculateCashGrabQuarkBonus = () => {
-  return calculateCashGrabBonus(CASH_GRAB_ULTRA_QUARK)
-}
-
-export const calculateEXUltraBonus = (extra: number) => {
-  return 1 + extra * Math.min(player.shopUpgrades.shopEXUltra, Math.floor(player.lifetimeAmbrosia / 1000) / 125)
-}
-
-export const calculateEXUltraOfferingBonus = () => {
-  return calculateEXUltraBonus(EX_ULTRA_OFFERING)
-}
-
-export const calculateEXUltraObtainiumBonus = () => {
-  return calculateEXUltraBonus(EX_ULTRA_OBTAINIUM)
-}
-
-export const calculateEXUltraCubeBonus = () => {
-  return calculateEXUltraBonus(EX_ULTRA_CUBES)
+export const calculateExalt4EffectiveSingularityMultiplier = (comps: number, force: boolean) => {
+  const inExalt4 = player.singularityChallenges.noOcteracts.enabled
+  return inExalt4 || force ? Math.pow(comps + 1, 3) : 1
 }
 
 export const calculateExalt6TimeLimit = (comps: number) => {
-  return 600 - 20 * Math.min(24, comps) - 5 * Math.max(0, comps - 24)
+  if (comps >= 10) {
+    return 114 - 6 * (comps - 10)
+  } else {
+    return 660 - 60 * comps
+  }
 }
 
-export const calculateExalt6PenaltyPerMinute = (comps: number) => {
-  let penaltyPerMinute = 10 + comps
-  if (comps >= 25) {
-    penaltyPerMinute *= Math.pow(comps - 23, 2)
+const calculateExalt6PenaltyPerMinute = (comps: number) => {
+  let penaltyPerMinute = 10 + 3 * comps
+  if (comps >= 10) {
+    penaltyPerMinute = 60 + 10 * (comps - 10)
   }
   return penaltyPerMinute
 }
@@ -1652,7 +1492,7 @@ export const dailyResetCheck = () => {
     player.dayCheck = day
 
     forcedDailyReset(true)
-    player.dailyPowderResetUses = 1 + player.shopUpgrades.extraWarp
+    player.dailyPowderResetUses = 1 + getShopUpgradeEffects('extraWarp', 'additionalWarps')
     player.dailyCodeUsed = false
 
     DOMCacheGetOrSet('cubeQuarksOpenRequirement').style.display = 'block'
@@ -1697,25 +1537,7 @@ export const calculateEventBuff = (buff: BuffType) => {
 
 export const derpsmithCornucopiaBonus = () => {
   let counter = 0
-  const singCounts = [
-    18,
-    38,
-    58,
-    78,
-    88,
-    98,
-    118,
-    148,
-    178,
-    188,
-    198,
-    208,
-    218,
-    228,
-    238,
-    248
-  ]
-  for (const sing of singCounts) {
+  for (const sing of derpsmithSingCounts) {
     if (player.highestSingularityCount >= sing) {
       counter += 1
     }
@@ -1726,29 +1548,12 @@ export const derpsmithCornucopiaBonus = () => {
 
 export const calculateImmaculateAlchemyBonus = () => {
   let bonus = 1
-  const thresholds = [50, 90, 130, 170, 200, 217, 235, 253, 271, 289]
-  for (let i = 0; i < thresholds.length; i++) {
-    if (player.singularityCount >= thresholds[i]) {
+  for (let i = 0; i < immaculateAlchemyThresholds.length; i++) {
+    if (player.singularityCount >= immaculateAlchemyThresholds[i]) {
       bonus += 0.4
     }
   }
   return bonus
-}
-
-export const isIARuneUnlocked = () => {
-  return player.shopUpgrades.infiniteAscent > 0 || Boolean(PCoinUpgradeEffects.INSTANT_UNLOCK_2)
-}
-
-export const isShopTalismanUnlocked = () => {
-  return Boolean(player.shopUpgrades.shopTalisman > 0 || PCoinUpgradeEffects.INSTANT_UNLOCK_1 > 0)
-}
-
-export const sing6Mult = () => {
-  if (player.singularityCount <= 200) {
-    return 1
-  } else {
-    return Math.pow(1.01, player.singularityCount - 200)
-  }
 }
 
 export const sumOfExaltCompletions = () => {
@@ -1760,12 +1565,9 @@ export const sumOfExaltCompletions = () => {
 }
 
 export const inheritanceTokens = () => {
-  const levels = [2, 5, 10, 17, 26, 37, 50, 65, 82, 101, 220, 240, 260, 270, 277]
-  const tokens = [1, 10, 25, 40, 75, 100, 150, 200, 250, 300, 350, 400, 500, 600, 750]
-
   for (let i = 15; i > 0; i--) {
-    if (player.highestSingularityCount >= levels[i]) {
-      return tokens[i]
+    if (player.highestSingularityCount >= inheritanceLevels[i]) {
+      return inheritanceTokenValues[i]
     }
   }
 
@@ -1773,10 +1575,8 @@ export const inheritanceTokens = () => {
 }
 
 export const singularityBonusTokenMult = () => {
-  const levels = [41, 58, 113, 163, 229]
-
   for (let i = 5; i > 0; i--) {
-    if (player.highestSingularityCount >= levels[i - 1]) {
+    if (player.highestSingularityCount >= bonusTokenLevels[i - 1]) {
       return 1 + 0.02 * i
     }
   }
@@ -1784,68 +1584,36 @@ export const singularityBonusTokenMult = () => {
   return 1
 }
 
-export const resetTimeThreshold = () => {
-  const base = 10
-  let reduction = 0
-
-  reduction += player.campaigns.timeThresholdReduction
-
-  return base - reduction
-}
-
-export const calculatePlatonic7UpgradePower = () => {
+const calculatePlatonic7UpgradePower = () => {
   return 1 - player.platonicUpgrades[7] / 30
 }
 
 export const calculateOfferingPotionBaseOfferings = () => {
-  const thresholds = [
-    1,
-    10,
-    25,
-    50,
-    100,
-    500,
-    1000,
-    10000,
-    5e4,
-    1e5,
-    1e6,
-    1e7,
-    1e8,
-    1e9,
-    1e10,
-    1e11,
-    1e12,
-    1e13,
-    1e14,
-    1e15
-  ]
-  const amount = findInsertionIndex(player.shopPotionsConsumed.offering, thresholds)
+  const amount = findInsertionIndex(player.shopPotionsConsumed.offering, offeringPotionThresholds)
 
   return {
     amount: amount,
-    toNext: (amount < thresholds.length)
-      ? thresholds[amount] - player.shopPotionsConsumed.offering
+    toNext: (amount < offeringPotionThresholds.length)
+      ? offeringPotionThresholds[amount] - player.shopPotionsConsumed.offering
       : Number.POSITIVE_INFINITY
   }
 }
 
 export const calculateObtainiumPotionBaseObtainium = () => {
-  const thresholds = [1, 20, 50, 250, 1000, 20000, 4e5, 1e7, 4e8, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15]
-  const amount = findInsertionIndex(player.shopPotionsConsumed.obtainium, thresholds)
+  const amount = findInsertionIndex(player.shopPotionsConsumed.obtainium, obtainiumPotionThresholds)
 
   return {
     amount: amount,
-    toNext: (amount < thresholds.length)
-      ? thresholds[amount] - player.shopPotionsConsumed.obtainium
+    toNext: (amount < obtainiumPotionThresholds.length)
+      ? obtainiumPotionThresholds[amount] - player.shopPotionsConsumed.obtainium
       : Number.POSITIVE_INFINITY
   }
 }
 
 export const calculateAscensionSpeedExponentSpread = () => {
-  return getGQUpgradeEffect('singAscensionSpeed')
-    + getGQUpgradeEffect('singAscensionSpeed2')
-    + 0.001 * Math.floor((player.shopUpgrades.chronometerInfinity + calculateFreeShopInfinityUpgrades()) / 40)
+  return getGQUpgradeEffect('singAscensionSpeed', 'exponentSpread')
+    + getGQUpgradeEffect('singAscensionSpeed2', 'exponentSpread')
+    + getShopUpgradeEffects('chronometerInfinity', 'exponentSpread')
 }
 
 export const calculateCookieUpgrade29Luck = () => {
@@ -1857,8 +1625,8 @@ export const calculateCookieUpgrade29Luck = () => {
 }
 
 export const calculateRedAmbrosiaCubes = () => {
-  if (getRedAmbrosiaUpgradeEffects('redAmbrosiaCube').unlockedRedAmbrosiaCube) {
-    const exponent = 0.4 + getRedAmbrosiaUpgradeEffects('redAmbrosiaCubeImprover').extraExponent
+  if (getRedAmbrosiaUpgradeEffects('redAmbrosiaCube', 'unlockedRedAmbrosiaCube')) {
+    const exponent = 0.4 + getRedAmbrosiaUpgradeEffects('redAmbrosiaCubeImprover', 'extraExponent')
     return 1 + Math.pow(player.lifetimeRedAmbrosia, exponent) / 100
   } else {
     return 1
@@ -1866,7 +1634,7 @@ export const calculateRedAmbrosiaCubes = () => {
 }
 
 export const calculateRedAmbrosiaObtainium = () => {
-  if (getRedAmbrosiaUpgradeEffects('redAmbrosiaObtainium').unlockRedAmbrosiaObtainium) {
+  if (getRedAmbrosiaUpgradeEffects('redAmbrosiaObtainium', 'unlockRedAmbrosiaObtainium')) {
     return 1 + Math.pow(player.lifetimeRedAmbrosia, 0.6) / 100
   } else {
     return 1
@@ -1874,7 +1642,7 @@ export const calculateRedAmbrosiaObtainium = () => {
 }
 
 export const calculateRedAmbrosiaOffering = () => {
-  if (getRedAmbrosiaUpgradeEffects('redAmbrosiaOffering').unlockRedAmbrosiaOffering) {
+  if (getRedAmbrosiaUpgradeEffects('redAmbrosiaOffering', 'unlockRedAmbrosiaOffering')) {
     return 1 + Math.pow(player.lifetimeRedAmbrosia, 0.6) / 100
   } else {
     return 1

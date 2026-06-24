@@ -34,8 +34,8 @@ import {
   calculateTotalOcteractQuarkBonus,
   calculateTotalSalvage
 } from './Calculate'
-import { CalcECC, challengeDisplay } from './Challenges'
-import { version } from './Config'
+import { CalcECC, challengeDisplay, timeSinceLastStateChange } from './Challenges'
+import { testing, version } from './Config'
 import {
   calculateAcceleratorCubeBlessing,
   calculateAntELOCubeBlessing,
@@ -72,7 +72,8 @@ import {
   calculateSalvageHypercubeBlessing
 } from './Hypercubes'
 import { allDurableConsumables, type PseudoCoinConsumableNames } from './Login'
-import { getOcteractUpgradeCostTNL, type OcteractDataKeys, octeractUpgrades } from './Octeracts'
+import type { OcteractUpgrades } from './Octeracts'
+import { getOcteractUpgradeCostTNL, octeractUpgrades } from './Octeracts'
 import {
   calculateAscensionScorePlatonicBlessing,
   calculateCubeMultiplierPlatonicBlessing,
@@ -83,11 +84,12 @@ import {
   calculateTaxPlatonicBlessing,
   calculateTesseractMultiplierPlatonicBlessing
 } from './PlatonicCubes'
+import { PCoinUpgrades } from './PseudoCoinUpgrades'
 import { getQuarkBonus, quarkHandler } from './Quark'
 import { runeBlessingKeys, updateRuneBlessingHTML } from './RuneBlessings'
 import { type RuneKeys, updateRuneHTML } from './Runes'
 import { runeSpiritKeys, updateRuneSpiritHTML } from './RuneSpirits'
-import { getShopCosts, isShopUpgradeUnlocked, shopData, shopUpgradeTypes } from './Shop'
+import { getShopCosts, getShopUpgradeEffects, type ShopUpgradeNames, shopUpgrades, shopUpgradeTypes } from './Shop'
 import {
   computeGQUpgradeFreeLevelSoftcap,
   computeGQUpgradeMaxLevel,
@@ -123,10 +125,83 @@ import {
   calculateRuneEffectivenessTesseractBlessing,
   calculateSalvageTesseractBlessing
 } from './Tesseracts'
-import type { Player, ZeroToFour } from './types/Synergism'
+import { AutoAscensionModes, AutoAscensionResetModes, AutoResetModes } from './Toggles'
+import type { OneToFive, ZeroToFour } from './types/Synergism'
 import { updateChallengeDisplay } from './UpdateHTML'
 import { sumContents, timeRemainingHours } from './Utility'
 import { Globals as G } from './Variables'
+
+const coinUpper = [
+  'produceFirst',
+  'produceSecond',
+  'produceThird',
+  'produceFourth',
+  'produceFifth'
+] as const
+const coinNames = [
+  'workers',
+  'investments',
+  'printers',
+  'coinMints',
+  'alchemies'
+]
+
+const diamondUpper = [
+  'produceFirstDiamonds',
+  'produceSecondDiamonds',
+  'produceThirdDiamonds',
+  'produceFourthDiamonds',
+  'produceFifthDiamonds'
+] as const
+const diamondNames = [
+  'refineries',
+  'coalPlants',
+  'coalRigs',
+  'pickaxes',
+  'pandorasBoxes'
+]
+const diamondPerSecNames = ['crystal', 'ref', 'plants', 'rigs', 'pickaxes']
+
+const mythosUpper = [
+  'produceFirstMythos',
+  'produceSecondMythos',
+  'produceThirdMythos',
+  'produceFourthMythos',
+  'produceFifthMythos'
+] as const
+const mythosNames = [
+  'augments',
+  'enchantments',
+  'wizards',
+  'oracles',
+  'grandmasters'
+]
+const mythosPerSecNames = [
+  'shards',
+  'augments',
+  'enchantments',
+  'wizards',
+  'oracles'
+]
+
+const particleUpper = [
+  'FirstParticles',
+  'SecondParticles',
+  'ThirdParticles',
+  'FourthParticles',
+  'FifthParticles'
+] as const
+const particleNames = [
+  'protons',
+  'elements',
+  'pulsars',
+  'quasars',
+  'galacticNuclei'
+]
+const particlePerSecNames = ['atoms', 'protons', 'elements', 'pulsars', 'quasars']
+
+const tesseractNames = ['dot', 'vector', 'threeSpace', 'bentTime', 'hilbertSpace']
+const tesseractPerSecNames = ['constant', 'dot', 'vector', 'threeSpace', 'bentTime']
 
 export const visualUpdateBuildings = () => {
   if (G.currentTab !== Tabs.Buildings) {
@@ -135,23 +210,6 @@ export const visualUpdateBuildings = () => {
 
   // When you're in Building --> Coin, update these.
   if (G.buildingSubTab === 'coin') {
-    // For the display of Coin Buildings
-    const upper = [
-      'produceFirst',
-      'produceSecond',
-      'produceThird',
-      'produceFourth',
-      'produceFifth'
-    ] as const
-    const names = [
-      null,
-      'workers',
-      'investments',
-      'printers',
-      'coinMints',
-      'alchemies'
-    ]
-
     let totalProductionDivisor = new Decimal(G.produceTotal)
     if (totalProductionDivisor.equals(0)) {
       totalProductionDivisor = new Decimal(1)
@@ -183,11 +241,11 @@ export const visualUpdateBuildings = () => {
     DOMCacheGetOrSet('coinVanity').innerHTML = `<i>${i18next.t(`buildings.coinFlavorTexts.${vanityIndex}`)}</i>`
 
     for (let i = 1; i <= 5; i++) {
-      const place = G[upper[i - 1]]
+      const place = G[coinUpper[i - 1]]
       const ith = G.ordinals[(i - 1) as ZeroToFour]
 
       DOMCacheGetOrSet(`buildtext${2 * i - 1}`).textContent = i18next.t(
-        `buildings.names.${names[i]}`,
+        `buildings.names.${coinNames[i - 1]}`,
         {
           amount: format(player[`${ith}OwnedCoin` as const], 0, true),
           gain: format(player[`${ith}GeneratedCoin` as const])
@@ -310,23 +368,6 @@ export const visualUpdateBuildings = () => {
       }
     )
   } else if (G.buildingSubTab === 'diamond') {
-    // For the display of Diamond Buildings
-    const upper = [
-      'produceFirstDiamonds',
-      'produceSecondDiamonds',
-      'produceThirdDiamonds',
-      'produceFourthDiamonds',
-      'produceFifthDiamonds'
-    ] as const
-    const names = [
-      'refineries',
-      'coalPlants',
-      'coalRigs',
-      'pickaxes',
-      'pandorasBoxes'
-    ]
-    const perSecNames = ['crystal', 'ref', 'plants', 'rigs', 'pickaxes']
-
     const crystalExponent = calculateCrystalExponent()
     const crystalCoinMult = calculateCrystalCoinMultiplier(crystalExponent)
     DOMCacheGetOrSet('prestigeshardinfo').innerHTML = i18next.t(
@@ -339,11 +380,11 @@ export const visualUpdateBuildings = () => {
     )
 
     for (let i = 1; i <= 5; i++) {
-      const place = G[upper[i - 1]]
+      const place = G[diamondUpper[i - 1]]
       const ith = G.ordinals[(i - 1) as ZeroToFour]
 
       DOMCacheGetOrSet(`prestigetext${2 * i - 1}`).textContent = i18next.t(
-        `buildings.names.${names[i - 1]}`,
+        `buildings.names.${diamondNames[i - 1]}`,
         {
           amount: format(player[`${ith}OwnedDiamonds` as const], 0, true),
           gain: format(player[`${ith}GeneratedDiamonds` as const], 2)
@@ -351,7 +392,7 @@ export const visualUpdateBuildings = () => {
       )
 
       DOMCacheGetOrSet(`prestigetext${2 * i}`).textContent = i18next.t(
-        `buildings.per.${perSecNames[i - 1]}`,
+        `buildings.per.${diamondPerSecNames[i - 1]}`,
         {
           amount: format(place.times(40), 2)
         }
@@ -365,7 +406,7 @@ export const visualUpdateBuildings = () => {
       )
     }
 
-    if (player.resettoggle1 === 1 || player.resettoggle1 === 0) {
+    if (player.resetToggleModes.prestige === AutoResetModes.amount) {
       const p = Decimal.pow(
         10,
         Decimal.log(G.prestigePointGain.add(1), 10)
@@ -380,7 +421,7 @@ export const visualUpdateBuildings = () => {
           mult: format(p)
         }
       )
-    } else if (player.resettoggle1 === 2) {
+    } else if (player.resetToggleModes.prestige === AutoResetModes.time) {
       DOMCacheGetOrSet('autoprestige').textContent = i18next.t(
         'buildings.autoReincarnate',
         {
@@ -391,29 +432,6 @@ export const visualUpdateBuildings = () => {
       )
     }
   } else if (G.buildingSubTab === 'mythos') {
-    // For the display of Mythos Buildings
-    const upper = [
-      'produceFirstMythos',
-      'produceSecondMythos',
-      'produceThirdMythos',
-      'produceFourthMythos',
-      'produceFifthMythos'
-    ] as const
-    const names = [
-      'augments',
-      'enchantments',
-      'wizards',
-      'oracles',
-      'grandmasters'
-    ]
-    const perSecNames = [
-      'shards',
-      'augments',
-      'enchantments',
-      'wizards',
-      'oracles'
-    ]
-
     DOMCacheGetOrSet('transcendshardinfo').textContent = i18next.t(
       'buildings.mythosYouHave',
       {
@@ -423,11 +441,11 @@ export const visualUpdateBuildings = () => {
     )
 
     for (let i = 1; i <= 5; i++) {
-      const place = G[upper[i - 1]]
+      const place = G[mythosUpper[i - 1]]
       const ith = G.ordinals[(i - 1) as ZeroToFour]
 
       DOMCacheGetOrSet(`transcendtext${2 * i - 1}`).textContent = i18next.t(
-        `buildings.names.${names[i - 1]}`,
+        `buildings.names.${mythosNames[i - 1]}`,
         {
           amount: format(player[`${ith}OwnedMythos` as const], 0, true),
           gain: format(player[`${ith}GeneratedMythos` as const], 2)
@@ -435,7 +453,7 @@ export const visualUpdateBuildings = () => {
       )
 
       DOMCacheGetOrSet(`transcendtext${2 * i}`).textContent = i18next.t(
-        `buildings.per.${perSecNames[i - 1]}`,
+        `buildings.per.${mythosPerSecNames[i - 1]}`,
         {
           amount: format(place.times(40), 2)
         }
@@ -449,7 +467,7 @@ export const visualUpdateBuildings = () => {
       )
     }
 
-    if (player.resettoggle2 === 1 || player.resettoggle2 === 0) {
+    if (player.resetToggleModes.transcend === AutoResetModes.amount) {
       DOMCacheGetOrSet('autotranscend').textContent = i18next.t(
         'buildings.autoPrestige',
         {
@@ -467,7 +485,7 @@ export const visualUpdateBuildings = () => {
         }
       )
     }
-    if (player.resettoggle2 === 2) {
+    if (player.resetToggleModes.transcend === AutoResetModes.time) {
       // TODO(@KhafraDev): i18n this
       DOMCacheGetOrSet(
         'autotranscend'
@@ -480,36 +498,19 @@ export const visualUpdateBuildings = () => {
         }s.`
     }
   } else if (G.buildingSubTab === 'particle') {
-    // For the display of Particle Buildings
-    const upper = [
-      'FirstParticles',
-      'SecondParticles',
-      'ThirdParticles',
-      'FourthParticles',
-      'FifthParticles'
-    ] as const
-    const names = [
-      'protons',
-      'elements',
-      'pulsars',
-      'quasars',
-      'galacticNuclei'
-    ]
-    const perSecNames = ['atoms', 'protons', 'elements', 'pulsars', 'quasars']
-
     for (let i = 1; i <= 5; i++) {
       const ith = G.ordinals[(i - 1) as ZeroToFour]
-      const place = G[`produce${upper[i - 1]}` as const]
+      const place = G[`produce${particleUpper[i - 1]}` as const]
 
       DOMCacheGetOrSet(`reincarnationtext${i}`).textContent = i18next.t(
-        `buildings.names.${names[i - 1]}`,
+        `buildings.names.${particleNames[i - 1]}`,
         {
           amount: format(player[`${ith}OwnedParticles` as const], 0, true),
           gain: format(player[`${ith}GeneratedParticles` as const], 2)
         }
       )
       DOMCacheGetOrSet(`reincarnationtext${i + 5}`).textContent = i18next.t(
-        `buildings.per.${perSecNames[i - 1]}`,
+        `buildings.per.${particlePerSecNames[i - 1]}`,
         {
           amount: format(place.times(40), 2)
         }
@@ -548,7 +549,7 @@ export const visualUpdateBuildings = () => {
       }
     )
 
-    if (player.resettoggle3 === 1 || player.resettoggle3 === 0) {
+    if (player.resetToggleModes.reincarnation === AutoResetModes.amount) {
       DOMCacheGetOrSet('autoreincarnate').textContent = i18next.t(
         'buildings.autoPrestige',
         {
@@ -565,7 +566,7 @@ export const visualUpdateBuildings = () => {
           )
         }
       )
-    } else if (player.resettoggle3 === 2) {
+    } else if (player.resetToggleModes.reincarnation === AutoResetModes.time) {
       DOMCacheGetOrSet('autoreincarnate').textContent = i18next.t(
         'buildings.autoReincarnate',
         {
@@ -576,14 +577,11 @@ export const visualUpdateBuildings = () => {
       )
     }
   } else if (G.buildingSubTab === 'tesseract') {
-    const names = ['dot', 'vector', 'threeSpace', 'bentTime', 'hilbertSpace']
-    const perSecNames = ['constant', 'dot', 'vector', 'threeSpace', 'bentTime']
-
     for (let i = 1; i <= 5; i++) {
-      const ascendBuildingI = `ascendBuilding${i as 1 | 2 | 3 | 4 | 5}` as const
+      const ascendBuildingI = `ascendBuilding${i as OneToFive}` as const
 
       DOMCacheGetOrSet(`ascendText${i}`).textContent = i18next.t(
-        `buildings.names.${names[i - 1]}`,
+        `buildings.names.${tesseractNames[i - 1]}`,
         {
           amount: format(player[ascendBuildingI].owned, 0, true),
           gain: format(player[ascendBuildingI].generated, 2)
@@ -591,7 +589,7 @@ export const visualUpdateBuildings = () => {
       )
 
       DOMCacheGetOrSet(`ascendText${5 + i}`).textContent = i18next.t(
-        `buildings.per.${perSecNames[i - 1]}`,
+        `buildings.per.${tesseractPerSecNames[i - 1]}`,
         {
           amount: format(
             (G.ascendBuildingProduction as Record<string, Decimal>)[
@@ -638,14 +636,14 @@ export const visualUpdateBuildings = () => {
       }
     )
 
-    if (player.resettoggle4 === 1 || player.resettoggle4 === 0) {
+    if (player.resetToggleModes.ascension === AutoAscensionModes.amount) {
       DOMCacheGetOrSet('autotessbuyeramount').textContent = i18next.t(
         'buildings.autoTesseract',
         {
           tesseracts: format(player.tesseractAutoBuyerAmount)
         }
       )
-    } else if (player.resettoggle4 === 2) {
+    } else if (player.resetToggleModes.ascension === AutoAscensionModes.percentage) {
       DOMCacheGetOrSet('autotessbuyeramount').textContent = i18next.t(
         'buildings.autoAscensionTesseract',
         {
@@ -758,7 +756,7 @@ export const visualUpdateChallenges = () => {
     DOMCacheGetOrSet('autoIncrementerAmount').innerHTML = i18next.t(
       'challenges.autoTimer',
       {
-        time: format(G.autoChallengeTimerIncrement, 2)
+        time: format(timeSinceLastStateChange, 2)
       }
     )
   }
@@ -854,9 +852,9 @@ export const visualUpdateCubes = () => {
     return
   }
 
-  const cubeMult = player.shopUpgrades.cubeToQuark ? 1.5 : 1
-  const tesseractMult = player.shopUpgrades.tesseractToQuark ? 1.5 : 1
-  const hypercubeMult = player.shopUpgrades.hypercubeToQuark ? 1.5 : 1
+  const cubeMult = getShopUpgradeEffects('cubeToQuark', 'cubeQuarkMult')
+  const tesseractMult = getShopUpgradeEffects('tesseractToQuark', 'tesseractQuarkMult')
+  const hypercubeMult = getShopUpgradeEffects('hypercubeToQuark', 'hypercubeQuarkMult')
   const platonicMult = 1.5
 
   const toNextQuark: cubeNames = {
@@ -957,7 +955,7 @@ export const visualUpdateCubes = () => {
         'wowCubes.cubes.items.3',
         {
           amount: format(player.cubeBlessings.offering, 0, true),
-          bonus: formatAsPercentIncrease(calculateOfferingCubeBlessing(), 2)
+          bonus: formatDecimalAsPercentIncrease(calculateOfferingCubeBlessing(), 2)
         }
       )
 
@@ -973,7 +971,7 @@ export const visualUpdateCubes = () => {
         'wowCubes.cubes.items.5',
         {
           amount: format(player.cubeBlessings.obtainium, 0, true),
-          bonus: formatAsPercentIncrease(calculateObtainiumCubeBlessing(), 2)
+          bonus: formatDecimalAsPercentIncrease(calculateObtainiumCubeBlessing(), 2)
         }
       )
 
@@ -1421,38 +1419,33 @@ export const visualUpdateCorruptions = () => {
     return
   }
 
-  const metaData = CalcCorruptionStuff()
+  const ascensionRewards = CalcCorruptionStuff()
   const ascCount = calculateAscensionCount()
-  DOMCacheGetOrSet('autoAscend').innerHTML = player.autoAscendMode === 'c10Completions'
-    ? i18next.t('corruptions.autoAscend.c10Completions', {
+
+  const autoAscendDOM = DOMCacheGetOrSet('autoAscend')
+  if (player.autoAscendMode === AutoAscensionResetModes.c10Completions) {
+    autoAscendDOM.innerHTML = i18next.t('corruptions.autoAscend.c10Completions', {
       input: format(player.autoAscendThreshold),
       completions: format(player.challengecompletions[10])
     })
-    : i18next.t('corruptions.autoAscend.realTime', {
+  } else if (player.autoAscendMode === AutoAscensionResetModes.realAscensionTime) {
+    autoAscendDOM.innerHTML = i18next.t('corruptions.autoAscend.realTime', {
       input: format(player.autoAscendThreshold),
       time: format(player.ascensionCounterRealReal)
     })
-  /*DOMCacheGetOrSet('autoAscendText').textContent = player.autoAscendMode === 'c10Completions' ? ' you\'ve completed Sadistic Challenge I a total of ' : ' the timer is at least ';
-    DOMCacheGetOrSet('autoAscendMetric').textContent = format(player.autoAscendThreshold);
-    DOMCacheGetOrSet('autoAscendText2').textContent = player.autoAscendMode === 'c10Completions' ? ' times, Currently ' : ' seconds (Real-time), Currently ';
-    DOMCacheGetOrSet('autoAscendMetric2').textContent = player.autoAscendMode === 'c10Completions' ? String(player.challengecompletions[10]) : format(player.ascensionCounterRealReal);*/
-  DOMCacheGetOrSet('corruptionBank').innerHTML = i18next.t(
-    'corruptions.corruptionBank',
-    {
-      number: format(metaData[0], 0, true)
-    }
-  )
+  }
+
   DOMCacheGetOrSet('corruptionScore').innerHTML = i18next.t(
     'corruptions.corruptionScore',
     {
-      ascScore: format(metaData[1], 1, true),
-      corrMult: format(metaData[2], 1, true),
-      bonusMult: format(metaData[9], 2, true),
-      totalScore: format(metaData[3], 1, true)
+      ascScore: format(ascensionRewards.baseScore, 1, true),
+      corrMult: format(ascensionRewards.corruptionMultiplier, 1, true),
+      bonusMult: format(ascensionRewards.bonusMultiplier, 2, true),
+      totalScore: format(ascensionRewards.effectiveScore, 1, true)
     }
   )
 
-  if (metaData[3] > 1e23) {
+  if (ascensionRewards.effectiveScore > 1e23) {
     DOMCacheGetOrSet('corruptionScoreDR').style.visibility = 'visible'
   } else {
     DOMCacheGetOrSet('corruptionScoreDR').style.visibility = 'hidden'
@@ -1461,31 +1454,31 @@ export const visualUpdateCorruptions = () => {
   DOMCacheGetOrSet('corruptionCubes').innerHTML = i18next.t(
     'corruptions.corruptionCubes',
     {
-      cubeAmount: format(metaData[4], 0, true)
+      cubeAmount: format(ascensionRewards.wowCubes, 0, true)
     }
   )
   DOMCacheGetOrSet('corruptionTesseracts').innerHTML = i18next.t(
     'corruptions.corruptionTesseracts',
     {
-      tesseractAmount: format(metaData[5], 0, true)
+      tesseractAmount: format(ascensionRewards.wowTesseracts, 0, true)
     }
   )
   DOMCacheGetOrSet('corruptionHypercubes').innerHTML = i18next.t(
     'corruptions.corruptionHypercubes',
     {
-      hypercubeAmount: format(metaData[6], 0, true)
+      hypercubeAmount: format(ascensionRewards.wowHypercubes, 0, true)
     }
   )
   DOMCacheGetOrSet('corruptionPlatonicCubes').innerHTML = i18next.t(
     'corruptions.corruptionPlatonics',
     {
-      platonicAmount: format(metaData[7], 0, true)
+      platonicAmount: format(ascensionRewards.wowPlatonicCubes, 0, true)
     }
   )
   DOMCacheGetOrSet('corruptionHepteracts').innerHTML = i18next.t(
     'corruptions.corruptionHepteracts',
     {
-      hepteractAmount: format(metaData[8], 0, true)
+      hepteractAmount: format(ascensionRewards.wowHepteracts, 0, true)
     }
   )
   DOMCacheGetOrSet('corruptionMultiplierTotal').textContent = i18next.t('corruptions.totalScoreMultiplier', {
@@ -1544,6 +1537,7 @@ export const visualUpdateSettings = () => {
             - (player.quarkstimer % (3600.00001 / quarkData.perHour)),
           2
         ),
+        // eslint-disable-next-line number-arg-out-of-range
         y: player.worlds.toString(1)
       }
     )
@@ -1562,13 +1556,13 @@ export const visualUpdateSettings = () => {
           3600
               / Math.max(
                 1,
-                getGQUpgradeEffect('goldenQuarks3')
+                getGQUpgradeEffect('goldenQuarks3', 'exportGQPerHour')
               )
             - (player.goldenQuarksTimer
               % (3600.00001
                 / Math.max(
                   1,
-                  getGQUpgradeEffect('goldenQuarks3')
+                  getGQUpgradeEffect('goldenQuarks3', 'exportGQPerHour')
                 )))
         ),
         y: format(goldenQuarkMultiplier, 2, true)
@@ -1581,7 +1575,7 @@ export const visualUpdateSettings = () => {
         x: format(
           Math.floor(
             (player.goldenQuarksTimer
-              * getGQUpgradeEffect('goldenQuarks3'))
+              * getGQUpgradeEffect('goldenQuarks3', 'exportGQPerHour'))
               / 3600
           ) * goldenQuarkMultiplier,
           2
@@ -1589,7 +1583,7 @@ export const visualUpdateSettings = () => {
         y: format(
           Math.floor(
             168
-              * getGQUpgradeEffect('goldenQuarks3')
+              * getGQUpgradeEffect('goldenQuarks3', 'exportGQPerHour')
               * goldenQuarkMultiplier
           )
         )
@@ -1628,7 +1622,7 @@ export const visualUpdateSingularity = () => {
         el.style.filter = val ? 'brightness(.9)' : 'none'
       } else if (
         getGQUpgradeCostTNL(key) > player.goldenQuarks
-        || player.singularityCount < singItem.minimumSingularity
+        || player.highestSingularityCount < singItem.minimumSingularity
       ) {
         el.style.filter = val ? 'grayscale(.9) brightness(.8)' : 'none'
       } else if (
@@ -1643,12 +1637,12 @@ export const visualUpdateSingularity = () => {
       }
     }
   } else if (getActiveSubTab() === 3) {
-    const keys = Object.keys(octeractUpgrades) as OcteractDataKeys[]
+    const keys = Object.keys(octeractUpgrades) as OcteractUpgrades[]
     const val = G.shopEnhanceVision
 
     for (const key of keys) {
       const octItem = octeractUpgrades[key]
-      const el = DOMCacheGetOrSet(`${String(key)}`)
+      const el = DOMCacheGetOrSet(key)
       if (octItem.maxLevel !== -1 && octItem.level >= octItem.maxLevel) {
         el.style.filter = val ? 'brightness(.9)' : 'none'
       } else if (getOcteractUpgradeCostTNL(key) > player.wowOcteracts) {
@@ -1768,7 +1762,7 @@ export const visualUpdateAmbrosia = () => {
 
   DOMCacheGetOrSet('ambrosiaProgress').style.width = `${barWidth}%`
 
-  if (player.visitedAmbrosiaSubtab) {
+  if (player.singularityChallenges.noSingularityUpgrades.completions > 0) {
     DOMCacheGetOrSet('ambrosiaProgressText').textContent = `${format(player.blueberryTime, 0, true)} / ${
       format(requiredTime, 0, true)
     } [+${format(totalTimePerSecond, 0, true)}/s]`
@@ -1778,7 +1772,7 @@ export const visualUpdateAmbrosia = () => {
 
   DOMCacheGetOrSet('pixelProgress').style.width = `${pixelBarWidth}%`
 
-  if (player.visitedAmbrosiaSubtabRed) {
+  if (player.singularityChallenges.noAmbrosiaUpgrades.completions > 0) {
     DOMCacheGetOrSet('pixelProgressText').textContent = `${format(player.redAmbrosiaTime, 0, true)} / ${
       format(requiredTimeRed, 0, true)
     } [+${format(totalTimePerSecondRed, 2, true)}/s]`
@@ -1912,21 +1906,19 @@ export const visualUpdateShop = () => {
   DOMCacheGetOrSet('offeringpotionowned').textContent = format(
     player.shopUpgrades.offeringPotion,
     0,
-    true
+    false
   )
   DOMCacheGetOrSet('obtainiumpotionowned').textContent = format(
     player.shopUpgrades.obtainiumPotion,
     0,
-    true
+    false
   )
 
   // Create Keys with the correct type
-  const keys = Object.keys(
-    player.shopUpgrades
-  ) as (keyof Player['shopUpgrades'])[]
+  const keys = Object.keys(player.shopUpgrades) as ShopUpgradeNames[]
   for (const key of keys) {
     // Create a copy of shopItem instead of accessing many times
-    const shopItem = shopData[key]
+    const shopItem = shopUpgrades[key]
 
     if (shopItem.type === shopUpgradeTypes.CONSUMABLE) {
       const maxBuyablePotions = Math.min(
@@ -1948,7 +1940,7 @@ export const visualUpdateShop = () => {
           } Quarks`
           break
         default:
-          el.textContent = `+${maxBuyablePotions} for ${
+          el.textContent = `+${format(maxBuyablePotions, 0)} for ${
             format(
               getShopCosts(key) * maxBuyablePotions
             )
@@ -1960,31 +1952,50 @@ export const visualUpdateShop = () => {
       if (
         player.shopHideToggle
         && player.shopUpgrades[key] >= shopItem.maxLevel
-        && !shopItem.refundable
       ) {
         DOMCacheGetOrSet(`${key}Hide`).style.display = 'none'
         continue
       } else {
-        DOMCacheGetOrSet(`${key}Hide`).style.display = isShopUpgradeUnlocked(
-            key
-          )
+        DOMCacheGetOrSet(`${key}Hide`).style.display = shopItem.isUnlocked() || testing
           ? 'block'
           : 'none'
+
+        if (!shopItem.isUnlocked() && testing) {
+          DOMCacheGetOrSet(`${key}Hide`).style.backgroundColor = 'red'
+        }
       }
       // Case: If max level is 1, then it can be considered a boolean "bought" or "not bought" item
       if (shopItem.maxLevel === 1) {
-        // TODO(@KhafraDev): i18n
-        DOMCacheGetOrSet(`${key}Level`).textContent = player.shopUpgrades[key] >= shopItem.maxLevel
-          ? 'Bought!'
-          : 'Not Bought!'
+        const upgradeDom = DOMCacheGetOrSet(`${key}Level`)
+        if (player.shopUpgrades[key] === shopItem.maxLevel) {
+          upgradeDom.textContent = i18next.t('shop.bought')
+          upgradeDom.style.color = 'gold'
+        } else {
+          upgradeDom.textContent = i18next.t('shop.notBought')
+          upgradeDom.style.color = 'white'
+        }
+
+        if (key === 'shopTalisman' && PCoinUpgrades.INSTANT_UNLOCK_1 > 0) {
+          upgradeDom.textContent = i18next.t('shop.bought')
+          upgradeDom.style.color = 'orchid'
+        }
+        if (key === 'infiniteAscent' && PCoinUpgrades.INSTANT_UNLOCK_2 > 0) {
+          upgradeDom.textContent = i18next.t('shop.bought')
+          upgradeDom.style.color = 'orchid'
+        }
       } else {
         // Case: max level greater than 1, treat it as a fraction out of max level
-        // TODO(@KhafraDev): i18n
-        DOMCacheGetOrSet(`${key}Level`).textContent = `${
-          player.highestSingularityCount > 0 || player.ascensionCount > 0
-            ? ''
-            : 'Level '
-        }${format(player.shopUpgrades[key])}/${format(shopItem.maxLevel)}`
+        const upgradeDom = DOMCacheGetOrSet(`${key}Level`)
+        upgradeDom.textContent = i18next.t('shop.level', {
+          x: format(player.shopUpgrades[key]),
+          y: format(shopItem.maxLevel)
+        })
+
+        if (player.shopUpgrades[key] === shopItem.maxLevel) {
+          upgradeDom.style.color = 'gold'
+        } else {
+          upgradeDom.style.color = 'white'
+        }
       }
       // Handles Button - max level needs no price indicator, otherwise it's necessary
 
@@ -2047,7 +2058,7 @@ export const visualUpdateShop = () => {
   })
 }
 
-export const constructConsumableTimes = (p: PseudoCoinConsumableNames) => {
+const constructConsumableTimes = (p: PseudoCoinConsumableNames) => {
   const msg: string[] = []
   for (const time of allDurableConsumables[p].ends) {
     msg.push(timeRemainingHours(new Date(time)))
@@ -2059,8 +2070,12 @@ export const visualUpdateEvent = () => {
   const event = getEvent()
   if (event !== null) {
     const eventEnd = new Date(event.end)
-    DOMCacheGetOrSet('globalEventTimer').textContent = timeRemainingHours(eventEnd)
-    DOMCacheGetOrSet('globalEventName').textContent = `(${event.name.length}) - ${event.name.join(', ')}`
+    DOMCacheGetOrSet('globalEventTimer').innerHTML = i18next.t('pseudoCoins.consumables.globalEventSome', {
+      time: timeRemainingHours(eventEnd)
+    })
+    DOMCacheGetOrSet('globalEventName').innerHTML = i18next.t('pseudoCoins.consumables.globalEventActive', {
+      events: `(${event.name.length}) - ${event.name.join(', ')}`
+    })
 
     for (let i = 0; i < eventBuffType.length; i++) {
       const eventBuff = getEventBuff(BuffType[eventBuffType[i]])
@@ -2073,16 +2088,20 @@ export const visualUpdateEvent = () => {
       }
     }
   } else {
-    DOMCacheGetOrSet('globalEventTimer').textContent = '--:--:--'
-    DOMCacheGetOrSet('globalEventName').textContent = ''
+    DOMCacheGetOrSet('globalEventTimer').innerHTML = i18next.t('pseudoCoins.consumables.globalEventNone')
+    DOMCacheGetOrSet('globalEventName').textContent = i18next.t('pseudoCoins.consumables.globalEvent')
     for (let i = 0; i < eventBuffType.length; i++) {
       DOMCacheGetOrSet(`eventBuff${eventBuffType[i]}`).style.display = 'none'
     }
   }
   const { HAPPY_HOUR_BELL } = allDurableConsumables
   if (HAPPY_HOUR_BELL.amount > 0) {
-    DOMCacheGetOrSet('consumableEventTimer').textContent = constructConsumableTimes('HAPPY_HOUR_BELL')
-    DOMCacheGetOrSet('consumableEventBonus').textContent = `${HAPPY_HOUR_BELL.amount}`
+    DOMCacheGetOrSet('event-timer').innerHTML = i18next.t('pseudoCoins.consumables.currentTimersSome', {
+      timers: constructConsumableTimes('HAPPY_HOUR_BELL')
+    })
+    DOMCacheGetOrSet('event-bonus').innerHTML = i18next.t('pseudoCoins.consumables.currentAmountSome', {
+      amount: HAPPY_HOUR_BELL.amount
+    })
 
     for (let i = 0; i < eventBuffType.length; i++) {
       const eventBuff = consumableEventBuff(BuffType[eventBuffType[i]])
@@ -2095,8 +2114,9 @@ export const visualUpdateEvent = () => {
       }
     }
   } else {
-    DOMCacheGetOrSet('consumableEventBonus').textContent = 'No active consumable'
-    DOMCacheGetOrSet('consumableEventTimer').textContent = '--:--:--'
+    DOMCacheGetOrSet('event-bonus').innerHTML = i18next.t('pseudoCoins.consumables.currentAmountNone')
+    DOMCacheGetOrSet('event-timer').innerHTML = i18next.t('pseudoCoins.consumables.currentTimersNone')
+
     for (let i = 0; i < eventBuffType.length; i++) {
       DOMCacheGetOrSet(`consumableBuff${eventBuffType[i]}`).style.display = 'none'
     }

@@ -7,6 +7,7 @@ import { DOMCacheGetOrSet } from './Cache/DOM'
 import { calculateGlobalSpeedMult, calculateTotalCoinOwned } from './Calculate'
 import { AntProducers } from './Features/Ants/structs/structs'
 import { getRuneEffects } from './Runes'
+import { getShopUpgradeEffects } from './Shop'
 import {
   calculateBuildingPower,
   crystalUpgrade3Base,
@@ -47,7 +48,8 @@ const constantUpgDesc: Record<number, () => Record<string, string>> = {
   }),
   2: () => ({
     max: format(
-      10 + 100 * +getAchievementReward('constUpgrade2Buff') + player.shopUpgrades.constantEX + 100
+      10 + 100 * +getAchievementReward('constUpgrade2Buff') + getShopUpgradeEffects('constantEX', 'maxPercentIncrease')
+        + 100
           * (G.challenge15Rewards.exponent.value - 1)
         + 0.3 * player.platonicUpgrades[18],
       2,
@@ -79,7 +81,14 @@ const upgradetexts = [
     ),
   () => format(Decimal.pow(1.15, G.freeAccelerator).times(1e5), 2),
   () => format(Decimal.pow(1.15, G.freeAccelerator).times(1e5), 2),
-  () => format(Decimal.pow(G.acceleratorEffect, 1 / 3), 2),
+  () =>
+    format(
+      Decimal.min(
+        Decimal.pow(10, 1e33),
+        Decimal.pow(G.acceleratorEffect, G.deflationMultiplier[player.corruptions.used.deflation] / 3)
+      ),
+      2
+    ),
   () =>
     format(
       Decimal.min(1e125, player.transcendShards.add(1)),
@@ -175,7 +184,7 @@ const upgradetexts = [
   () => null,
   () => null,
   () => null,
-  () => Math.floor(1 / 50 * (sumContents(player.challengecompletions))),
+  () => Math.min(12, Math.floor(1 / 50 * (sumContents(player.challengecompletions)))),
   () => format(Decimal.min('1e6000', Decimal.pow(player.reincarnationPoints.add(1), 6))),
   () => format(Decimal.pow(player.reincarnationPoints.add(1), 2)),
   () => null,
@@ -237,7 +246,163 @@ const upgradetexts = [
   () => format(0.333 * player.challengecompletions[10], 0)
 ]
 
-export const upgradeeffects = (i: number) => {
+// TODO: We really should make a more unified Upgrade Data object...
+export const upgradeRequirements = [
+  // Zeroth Upgrade, because upgrades are 1-indexed (FUCK YOU PLATONIC)
+  () => true,
+  // Coin Upgrades 1-5
+  () => true,
+  () => true,
+  () => true,
+  () => true,
+  () => true,
+  // Coin Upgrades 6-10
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  // Coin Upgrades 11-15
+  () => player.unlocks.generation,
+  () => player.unlocks.generation,
+  () => player.unlocks.generation,
+  () => player.unlocks.generation,
+  () => player.unlocks.generation,
+  // Coin Upgrades 16-20
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  // Diamond Upgrades 1-5
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  // Diamond Upgrades 6-10
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  // Diamond Upgrades 11-15
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  // Diamond Upgrades 16-20
+  () => player.unlocks.reincarnate,
+  () => player.unlocks.reincarnate,
+  () => getAchievementReward('diamondUpgrade18'),
+  () => getAchievementReward('diamondUpgrade19'),
+  () => getAchievementReward('diamondUpgrade20'),
+  // Mythos Upgrade 1-5
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  // Mythos Upgrade 6-10
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  // Mythos Upgrade 11-15
+  () => player.unlocks.reincarnate,
+  () => player.unlocks.reincarnate,
+  () => player.unlocks.reincarnate,
+  () => player.unlocks.reincarnate,
+  () => player.unlocks.reincarnate,
+  // Mythos Upgrade 16-20
+  () => player.unlocks.reincarnate,
+  () => player.unlocks.reincarnate,
+  () => player.unlocks.reincarnate,
+  () => player.unlocks.reincarnate,
+  () => player.unlocks.reincarnate,
+  // Reincarnation Upgrade 1-5
+  () => player.researches[47] > 0,
+  () => player.researches[47] > 0,
+  () => player.researches[47] > 0,
+  () => player.researches[47] > 0,
+  () => player.researches[47] > 0,
+  // Reincarnation Upgrade 6-10
+  () => player.researches[48] > 0,
+  () => player.researches[48] > 0,
+  () => player.researches[48] > 0,
+  () => player.researches[48] > 0,
+  () => player.researches[48] > 0,
+  // Reincarnation Upgrade 11-15
+  () => player.researches[49] > 0,
+  () => player.researches[49] > 0,
+  () => player.researches[49] > 0,
+  () => player.researches[49] > 0,
+  () => player.researches[49] > 0,
+  // Reincarnation Upgrade 16-20
+  () => player.researches[50] > 0,
+  () => player.researches[50] > 0,
+  () => player.researches[50] > 0,
+  () => player.researches[50] > 0,
+  () => player.researches[50] > 0,
+  // Automation Upgrade 1-5
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  // Automation Upgrade 6-10
+  () => player.unlocks.prestige,
+  () => player.unlocks.prestige,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  // Automation Upgrade 11-15
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.reincarnate,
+  () => player.unlocks.reincarnate,
+  // Automation Upgrade 16-20
+  () => player.unlocks.reincarnate,
+  () => player.unlocks.reincarnate,
+  () => player.unlocks.reincarnate,
+  () => player.unlocks.reincarnate,
+  () => player.unlocks.reincarnate,
+  // Generation Upgrades 1-5
+  () => player.unlocks.prestige,
+  () => player.unlocks.generation,
+  () => player.unlocks.generation,
+  () => player.unlocks.generation,
+  () => player.unlocks.generation,
+  // Generation Upgrades 6-10
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  // Generation Upgrades 11-15
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  // Generation Upgrades 16-20
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  () => player.unlocks.transcend,
+  // Coin Upgrades 21-25
+  () => player.cubeUpgrades[19] > 0,
+  () => player.cubeUpgrades[19] > 0,
+  () => player.cubeUpgrades[19] > 0,
+  () => player.cubeUpgrades[19] > 0,
+  () => player.cubeUpgrades[19] > 0
+]
+
+const upgradeeffects = (i: number) => {
   const effect = upgradetexts[i - 1]?.()
   const type = typeof effect
   const element = DOMCacheGetOrSet('upgradeeffect')
@@ -298,7 +463,7 @@ export const clickUpgrades = (i: number, auto: boolean) => {
     || (i <= 60 && i >= 41 && !player.unlocks.transcend)
     || (i <= 80 && i >= 61 && !player.unlocks.reincarnate)
     || (i <= 120 && i >= 81 && !player.unlocks.prestige)
-    || DOMCacheGetOrSet(`upg${i}`)!.style.display === 'none'
+    || DOMCacheGetOrSet(`upg${i}`).style.display === 'none'
   ) {
     return
   }
@@ -345,8 +510,8 @@ export const categoryUpgrades = (i: number, auto: boolean) => {
   if (i === 1) {
     min = 121
     max = 125
-    for (let i = 1; i <= 20; i++) {
-      clickUpgrades(i, auto)
+    for (let j = 1; j <= 20; j++) {
+      clickUpgrades(j, auto)
     }
   }
   if (i === 2) {
@@ -369,8 +534,8 @@ export const categoryUpgrades = (i: number, auto: boolean) => {
     min = 61
     max = 80
   }
-  for (let i = min; i <= max; i++) {
-    clickUpgrades(i, auto)
+  for (let j = min; j <= max; j++) {
+    clickUpgrades(j, auto)
   }
 }
 
@@ -435,7 +600,7 @@ export const crystalupgradedescriptions = (i: number) => {
 
   const q = Decimal.pow(
     10,
-    G.crystalUpgradesCost[i - 1] - getRuneEffects('prism').costDivisorLog10
+    G.crystalUpgradesCost[i - 1] - getRuneEffects('prism', 'costDivisorLog10')
       + G.crystalUpgradeCostIncrement[i - 1] * Math.floor(Math.pow(player.crystalUpgrades[i - 1] + 0.5 - c, 2) / 2)
   )
   DOMCacheGetOrSet('crystalupgradedescription').innerHTML = returnCrystalUpgDesc(i)
@@ -500,7 +665,8 @@ const constUpgEffect: Record<number, () => Record<string, string>> = {
         1
           + 0.001
             * Math.min(
-              100 + 1000 * +getAchievementReward('constUpgrade2Buff') + 10 * player.shopUpgrades.constantEX
+              100 + 1000 * +getAchievementReward('constUpgrade2Buff')
+                + 10 * getShopUpgradeEffects('constantEX', 'maxPercentIncrease')
                 + 3 * player.platonicUpgrades[18] + 1000 * (G.challenge15Rewards.exponent.value - 1),
               player.constantUpgrades[2]
             ),

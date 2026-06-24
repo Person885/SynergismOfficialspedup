@@ -20,6 +20,11 @@ export const consumeHandlers = [
     sleep(1000).then(() => client.send(messages.infoAll([], [], tips)))
 
     client.addEventListener('message', ({ data: body }) => {
+      if (body === 'ping') {
+        client.send('pong')
+        return
+      }
+
       const { success, data } = messageSchema.safeParse(body)
 
       if (!success) {
@@ -81,7 +86,7 @@ export const consumeHandlers = [
             clearTimeout(lotus.timer)
           }
 
-          lotus.timer = setTimeout(() => {
+          lotus.timer = +setTimeout(() => {
             lotus.active -= data.amount
             client.send(messages.lotusEnded())
           }, lotus.activeUntil - Date.now())

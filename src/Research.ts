@@ -3,12 +3,14 @@ import i18next from 'i18next'
 import { getAchievementReward } from './Achievements'
 import { DOMCacheGetOrSet } from './Cache/DOM'
 import { getResetResearches } from './Reset'
+import { runes } from './Runes'
+import { getShopUpgradeEffects } from './Shop'
 import { calculateSingularityDebuff } from './singularity'
 import { format, player } from './Synergism'
 import { revealStuff, updateChallengeDisplay } from './UpdateHTML'
 import { sortDecimalWithIndices, updateClassList } from './Utility'
 
-export interface IResearchData {
+interface IResearchData {
   baseCost: Decimal
   maxLevel: number
   // Some research (e.g. 200) can have custom growth (i.e. nonconstant)
@@ -58,7 +60,7 @@ const researchBaseCosts: DecimalSource[] = [
   2e30, 4e30, 8e30, 1e31, 2e31,
   5e31, 1e32, 2e32, 4e32, 8e32, /*challenge 12 tier */
   1e33, 2e33, 4e33, 8e33, 1e34,
-  3e34, 1e35, 3e35, 6e35, 1e36,
+  3e34, 1e35, 3e35, 6e37, 1e36,
   3e36, 1e37, 3e37, 1e38, 3e38, /*challenge 13 tier */
   1e39, 3e39, 1e40, 3e40, 1e50,
   3e41, 1e42, 3e42, 6e42, 1e43,
@@ -102,7 +104,7 @@ const researchMaxLevels: DecimalSource[] = [
   25, 25, 1, 15, 1,
   10, 10, 10, 1, 1,
   10, 10, 10, 10, 1,
-  25, 25, 25, 10000, 1,
+  25, 25, 25, 100000, 1,
   10, 10, 10, 1, 1,
   10, 3, 6, 10, 5,
   25, 25, 1, 15, 1,
@@ -111,7 +113,7 @@ const researchMaxLevels: DecimalSource[] = [
   25, 25, 25, 15, 100000
 ]
 
-export interface IResearchData {
+interface IResearchData {
   baseCost: Decimal
   maxLevel: number
   // Some research (e.g. 200) can have custom growth (i.e. nonconstant)
@@ -130,7 +132,11 @@ const polyBuyToLevel = (
 ): (budget: Decimal, baseCost: Decimal, currLevel: number, maxLevel: number) => number => {
   return (budget: Decimal, baseCost: Decimal, currLevel: number, maxLevel: number) => {
     const effectiveBudget = budget.add(baseCost.times(Math.pow(currLevel, degree)))
-    return Math.min(maxLevel, Decimal.floor(Decimal.pow(effectiveBudget.div(baseCost), 1 / degree)).toNumber())
+    // Floating point imprecision sometimes causes the floor to return something less than the current level.
+    return Math.max(
+      currLevel,
+      Math.min(maxLevel, Decimal.floor(Decimal.pow(effectiveBudget.div(baseCost), 1 / degree)).toNumber())
+    )
   }
 }
 
@@ -138,7 +144,7 @@ const polyBuyToLevel = (
 const polyCostForLevels = (degree: number): (baseCost: Decimal, currlevel: number, toBuy: number) => Decimal => {
   return (baseCost: Decimal, currLevel: number, buyTo: number) => {
     if (currLevel === buyTo) {
-      return new Decimal(0)
+      return Decimal.fromString('0')
     }
     return baseCost.times(Math.pow(buyTo, degree) - Math.pow(currLevel, degree))
   }
@@ -152,9 +158,7 @@ type RangeLevelAndCost = {
 
 // polyCostForLevels(1) implies constant cost per level, polyCostForLevels(2) implies linear growth in cost per level, etc.
 const researchLevelCostRanges: RangeLevelAndCost[] = [
-  { range: [0, 168], level: polyBuyToLevel(1), cost: polyCostForLevels(1) },
-  { range: [169, 169], level: polyBuyToLevel(2), cost: polyCostForLevels(2) },
-  { range: [170, 199], level: polyBuyToLevel(1), cost: polyCostForLevels(1) },
+  { range: [0, 199], level: polyBuyToLevel(1), cost: polyCostForLevels(1) },
   { range: [200, 200], level: polyBuyToLevel(2), cost: polyCostForLevels(2) }
 ]
 
@@ -165,7 +169,11 @@ type RangeCondition = {
 
 const researchUnlockRanges: RangeCondition[] = [
   { range: [0, 0], condition: () => true }, // Not sure if needed!
-  { range: [1, 80], condition: () => player.unlocks.reincarnate },
+  { range: [1, 76], condition: () => player.unlocks.reincarnate },
+  { range: [77, 77], condition: () => runes.thrift.isUnlocked() },
+  { range: [78, 78], condition: () => player.unlocks.reincarnate },
+  { range: [79, 79], condition: () => runes.prism.isUnlocked() },
+  { range: [80, 80], condition: () => runes.duplication.isUnlocked() },
   { range: [81, 100], condition: () => player.unlocks.anthill },
   { range: [101, 118], condition: () => player.unlocks.talismans },
   { range: [119, 123], condition: () => player.unlocks.ascensions },
@@ -231,24 +239,26 @@ export const isResearchUnlocked = (index: number): boolean => {
   return unlockFunction ? unlockFunction() : false
 }
 
-export const getBuyableResearchLevel = (index: number): number => {
+const getBuyableResearchLevel = (index: number): number => {
   const buyToLevelFunc = researchData[index].buyToLevel
   const baseCost = researchData[index].baseCost
   const currLevel = player.researches[index]
   const maxLevel = researchData[index].maxLevel
   const budget = player.obtainium
 
-  const researchCostMulti = calculateSingularityDebuff('Researches')
+  let researchCostMulti = calculateSingularityDebuff('Researches')
+  researchCostMulti *= getShopUpgradeEffects('obtainiumAuto', 'researchCostMult')
 
   return buyToLevelFunc(budget, baseCost.times(researchCostMulti), currLevel, maxLevel)
 }
 
-export const getCostForResearchLevels = (index: number, buyTo: number): Decimal => {
+const getCostForResearchLevels = (index: number, buyTo: number): Decimal => {
   const costForLevelsFunc = researchData[index].costForLevels
   const baseCost = researchData[index].baseCost
   const currLevel = player.researches[index]
 
-  const researchCostMulti = calculateSingularityDebuff('Researches')
+  let researchCostMulti = calculateSingularityDebuff('Researches')
+  researchCostMulti *= getShopUpgradeEffects('obtainiumAuto', 'researchCostMult')
 
   return costForLevelsFunc(baseCost.times(researchCostMulti), currLevel, buyTo)
 }
@@ -273,21 +283,18 @@ export const updateResearchAuto = (index: number) => {
   }
 }
 
-// For mode 'cheapest' and assumes you have Cube Upgrade 9 (1x9) purchased
 export const updateResearchRoomba = () => {
   if (isResearchMaxed(player.autoResearch) || !isResearchUnlocked(player.autoResearch)) {
     DOMCacheGetOrSet(`res${player.autoResearch || 1}`).classList.remove('researchRoomba')
     player.roombaResearchIndex = Math.min(researchOrderByCost.length - 1, player.roombaResearchIndex + 1)
     player.autoResearch = researchOrderByCost[player.roombaResearchIndex]
   }
-  // Edge Case? If we reach end of the list, but there is still unlockable research,
-  // we can loop around again. This should not affect performance that much, and stops
-  // a few of the more annoying bugs
+
+  // Loops us back to the start
   if (player.roombaResearchIndex === 200 && !isResearchUnlocked(200)) {
-    player.roombaResearchIndex = 0 // Reset to the start if we reach the end
+    player.roombaResearchIndex = 0
     player.autoResearch = researchOrderByCost[player.roombaResearchIndex]
   }
-
   DOMCacheGetOrSet(`res${player.autoResearch || 1}`).classList.add('researchRoomba')
 }
 

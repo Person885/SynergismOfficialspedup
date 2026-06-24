@@ -20,12 +20,12 @@ import { saveFilename } from './ImportExport'
 import {
   actualOcteractUpgradeTotalLevels,
   computeOcteractFreeLevelSoftcap,
-  type OcteractDataKeys,
+  type OcteractUpgrades,
   octeractUpgrades
 } from './Octeracts'
 import { redAmbrosiaUpgrades } from './RedAmbrosiaUpgrades'
 import { type RuneKeys, runes } from './Runes'
-import { friendlyShopName, isShopUpgradeUnlocked, shopData, shopUpgradeTypes } from './Shop'
+import { type ShopUpgradeNames, shopUpgrades, shopUpgradeTypes } from './Shop'
 import {
   actualGQUpgradeTotalLevels,
   calculateEffectiveSingularities,
@@ -139,14 +139,14 @@ export const generateExportSummary = async (): Promise<void> => {
       format(Number(player.wowPlatonicCubes), 0, true)
     } -+- Total Plats Opened: ${platonicSum}\n`
     resources = `${resources}Wow! Hepteracts: ${format(player.wowAbyssals, 0, true)}\n`
-    if (getGQUpgradeEffect('octeractUnlock')) {
+    if (getGQUpgradeEffect('octeractUnlock', 'unlocked')) {
       resources = `${resources}Wow! Octeracts: ${format(player.wowOcteracts, 0, true)}\n`
     }
   }
 
   // Octeract Subportion!
   let octeract = ''
-  if (getGQUpgradeEffect('octeractUnlock')) {
+  if (getGQUpgradeEffect('octeractUnlock', 'unlocked')) {
     octeract = '===== OCTERACTS =====\n'
     octeract = `${octeract}Current Octeracts: ${format(player.wowOcteracts, 2, true)}\n`
     octeract = `${octeract}Current Per Second: ${format(calculateOcteractMultiplier(), 2, true)}\n`
@@ -288,7 +288,7 @@ export const generateExportSummary = async (): Promise<void> => {
   if (player.reincarnationCount > 0 || player.highestSingularityCount > 0) {
     shopUpgradeStats =
       '===== SHOP UPGRADES =====\n - [★]: Upgrade is MAXED - \n - [✔]: Upgrade is unlocked - \n - [✖]: Upgrade is locked - \n'
-    const shopUpgrade = Object.keys(player.shopUpgrades) as (keyof Player['shopUpgrades'])[]
+    const shopUpgrade = Object.keys(player.shopUpgrades) as ShopUpgradeNames[]
     let totalShopUpgradeCount = 0
     let totalShopUpgradeUnlocked = 0
     let totalShopUpgradeMax = 0
@@ -298,28 +298,28 @@ export const generateExportSummary = async (): Promise<void> => {
       const shopUpg = player.shopUpgrades[key]
       let upgradeText = ''
 
-      if (shopData[key].type !== shopUpgradeTypes.CONSUMABLE) {
+      if (shopUpgrades[key].type !== shopUpgradeTypes.CONSUMABLE) {
         totalShopUpgradeCount += 1
-        if (isShopUpgradeUnlocked(key)) {
+        if (shopUpgrades[key].isUnlocked()) {
           totalShopUpgradeUnlocked += 1
         }
-        if (shopUpg === shopData[key].maxLevel) {
+        if (shopUpg === shopUpgrades[key].maxLevel) {
           totalShopUpgradeMax += 1
         }
       }
 
-      totalQuarksSpent += shopData[key].price * shopUpg
-        + shopData[key].priceIncrease * shopUpg * (shopUpg - 1) / 2
+      totalQuarksSpent += shopUpgrades[key].price * shopUpg
+        + shopUpgrades[key].priceIncrease * shopUpg * (shopUpg - 1) / 2
 
-      upgradeText = upgradeText + (isShopUpgradeUnlocked(key)
-        ? (shopUpg === shopData[key].maxLevel ? '[★]' : '[✔]')
+      upgradeText = upgradeText + (shopUpgrades[key].isUnlocked()
+        ? (shopUpg === shopUpgrades[key].maxLevel ? '[★]' : '[✔]')
         : '[✖]')
 
-      upgradeText = `${upgradeText} ${friendlyShopName(key)}:`
+      upgradeText = `${upgradeText} ${shopUpgrades[key].name()}:`
       upgradeText = `${upgradeText} ${
-        (shopData[key].type !== shopUpgradeTypes.CONSUMABLE)
-          ? `Level ${shopUpg}/${shopData[key].maxLevel}`
-          : `${shopUpg}/${shopData[key].maxLevel}`
+        (shopUpgrades[key].type !== shopUpgradeTypes.CONSUMABLE)
+          ? `Level ${shopUpg}/${shopUpgrades[key].maxLevel}`
+          : `${shopUpg}/${shopUpgrades[key].maxLevel}`
       }`
 
       upgradeText = `${upgradeText}\n`
@@ -396,10 +396,10 @@ export const generateExportSummary = async (): Promise<void> => {
 
   // Create Octeract Stuff
   let octeractUpgradeStats = '\n'
-  if (getGQUpgradeEffect('octeractUnlock')) {
+  if (getGQUpgradeEffect('octeractUnlock', 'unlocked')) {
     octeractUpgradeStats =
       '===== OCTERACT UPGRADES =====\n - [★]: Upgrade is MAXED - \n - [∞]: Upgrade is infinite - \n - [ ]: Upgrade INCOMPLETE - \n'
-    const octUpgrade = Object.keys(octeractUpgrades) as OcteractDataKeys[]
+    const octUpgrade = Object.keys(octeractUpgrades) as OcteractUpgrades[]
     let totalOctUpgradeCount = 0
     let totalOctUpgradeMax = 0
 
@@ -482,7 +482,7 @@ export const generateExportSummary = async (): Promise<void> => {
 
   // Create Octeract Stuff
   let ambrosiaUpgradeStats = '\n'
-  if (player.visitedAmbrosiaSubtab) {
+  if (player.singularityChallenges.noSingularityUpgrades.completions > 0) {
     ambrosiaUpgradeStats =
       '===== AMBROSIA UPGRADES =====\n - [★]: Upgrade is MAXED - \n - [𖥔]: Upgrade is ACTIVE - \n - [ ]: Upgrade INACTIVE - \n'
     const ambUpgrade = Object.keys(ambrosiaUpgrades) as AmbrosiaUpgradeNames[]
@@ -532,7 +532,7 @@ export const generateExportSummary = async (): Promise<void> => {
   // Create Red Ambrosia Stuff
 
   let redAmbrosiaUpgradeStats = '\n'
-  if (player.visitedAmbrosiaSubtabRed) {
+  if (player.singularityChallenges.noAmbrosiaUpgrades.completions > 0) {
     redAmbrosiaUpgradeStats =
       '===== RED AMBROSIA UPGRADES =====\n - [★]: Upgrade is MAXED - \n - [ ]: Upgrade is NOT MAXED - \n'
     const redAmbUpgrade = Object.keys(player.redAmbrosiaUpgrades) as (keyof Player['redAmbrosiaUpgrades'])[]
@@ -569,7 +569,7 @@ export const generateExportSummary = async (): Promise<void> => {
 
   try {
     await navigator.clipboard.writeText(returnString)
-  } catch (err) {
+  } catch {
     // So we fallback to the deprecated way of doing it,
     // which isn't limited by any browser other than Safari
     // because Apple is ran by a monkey in a human skin suit.

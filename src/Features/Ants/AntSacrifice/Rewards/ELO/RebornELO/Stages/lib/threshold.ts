@@ -11,18 +11,19 @@ export const thresholdTranches = [
 
 export const quarkMultiplierPerThreshold = 1.002
 
-export const perThresholdModifiers = {
+const perThresholdModifiers = {
   rebornSpeedMult: 0.98,
   antSacrificeObtainiumMult: 1.05,
   antSacrificeOfferingMult: 1.05,
   antSacrificeTalismanFragmentMult: 1.2
 }
 
-export const singularityPerkRebornSpeedMultModifier = () => {
+const rebornSpeedPerkLevels = [1, 9, 25, 49, 81, 121, 169, 196, 225, 256, 289]
+
+const singularityPerkRebornSpeedMultModifier = () => {
   const singCount = player.singularityCount
-  const levelArray = [1, 9, 25, 49, 81, 121, 169, 196, 225, 256, 289]
-  for (let i = levelArray.length - 1; i >= 0; i--) {
-    if (singCount >= levelArray[i]) {
+  for (let i = rebornSpeedPerkLevels.length - 1; i >= 0; i--) {
+    if (singCount >= rebornSpeedPerkLevels[i]) {
       return 0.0001 + 0.00009 * i
     }
   }
@@ -53,12 +54,17 @@ export const calculateRebornELOThresholds = (elo?: number) => {
 export const calculateToNextELOThreshold = (rebornELO: number, stage?: number) => {
   const thresholds = stage ?? calculateRebornELOThresholds(rebornELO)
   let stagesChecked = 0
+  let tempELO = rebornELO
   for (const tranche of thresholdTranches) {
     if (thresholds < stagesChecked + tranche.stages) {
       const reqELOThisThreshold = tranche.perStage
-      return reqELOThisThreshold - rebornELO % reqELOThisThreshold
+      // When tempELO is a multiple of reqELOThisThreshold it returns `reqELOThisThreshold`, and
+      // increasing tempELO by 1 will reduce the returned value by 1, so this equation is correct.
+      // Yes, this did take pen and paper to solve
+      return (1 + Math.floor(tempELO / reqELOThisThreshold)) * reqELOThisThreshold - tempELO
     }
     stagesChecked += tranche.stages
+    tempELO -= tranche.stages * tranche.perStage
   }
   assert(false, 'Unreachable code in calculateToNextELOThreshold')
 }

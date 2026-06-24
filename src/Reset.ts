@@ -6,7 +6,6 @@ import {
   challengeAchievementCheck,
   getAchievementReward
 } from './Achievements'
-import type { BlueberryLoadoutMode } from './BlueberryUpgrades'
 import { buyTesseractBuilding, calculateTessBuildingsInBudget } from './Buy'
 import type { TesseractBuildings } from './Buy'
 import { DOMCacheGetOrSet } from './Cache/DOM'
@@ -28,7 +27,7 @@ import {
   updateMaxTokens,
   updateTokens
 } from './Campaign'
-import { CalcECC, challengeRequirement } from './Challenges'
+import { CalcECC, challengeRequirement, resetChallengeSweep } from './Challenges'
 import { c15Corruptions, CorruptionLoadout, corruptionStatsUpdate, type SavedCorruption } from './Corruptions'
 import { WowCubes } from './CubeExperimental'
 import { autoBuyCubeUpgrades, awardAutosCookieUpgrade, updateCubeUpgradeBG } from './Cubes'
@@ -52,19 +51,20 @@ import { resetRuneBlessings } from './RuneBlessings'
 import { resetOfferings, resetRunes, runes } from './Runes'
 import { resetRuneSpirits } from './RuneSpirits'
 import { playerJsonSchema } from './saves/PlayerJsonSchema'
-import { forceResetShopUpgrades, shopData } from './Shop'
+import { getShopUpgradeEffects, resetShopUpgradesOnSingularity } from './Shop'
 import {
   calculateMaxSingularityLookahead,
   calculateSingularityDebuff,
   getGQUpgradeEffect,
   goldenQuarkUpgrades
 } from './singularity'
-import { blankSave, deepClone, format, player, saveSynergy, updateAll } from './Synergism'
+import { getSingularityChallengeEffect } from './SingularityChallenges'
+import { blankSave, deepClone, format, player, saveSynergy } from './Synergism'
 import { changeSubTab, changeTab, Tabs } from './Tabs'
 import { resetTalismanData, updateTalismanInventory } from './Talismans'
 import { IconSets } from './Themes'
 import { clearInterval, setInterval } from './Timers'
-import { toggleAutoChallengeModeText } from './Toggles'
+import { AutoAscensionModes } from './Toggles'
 import type { OneToFive, Player, resetNames } from './types/Synergism'
 import { Alert, revealStuff, updateChallengeDisplay } from './UpdateHTML'
 import { upgradeupdate } from './Upgrades'
@@ -74,6 +74,15 @@ import { sumContents } from './Utility'
 import { Globals as G } from './Variables'
 
 let repeatreset: number
+
+const resetTypes = new Set([
+  'transcension',
+  'transcensionChallenge',
+  'reincarnation',
+  'reincarnationChallenge',
+  'ascension',
+  'ascensionChallenge'
+])
 
 export enum resetTiers {
   prestige = 1,
@@ -96,7 +105,7 @@ export const resetrepeat = (input: resetNames) => {
   repeatreset = +setInterval(() => resetdetails(input), 50)
 }
 
-export const resetdetails = (input: resetNames) => {
+const resetdetails = (input: resetNames) => {
   DOMCacheGetOrSet('resetofferings1').style.display = 'block'
 
   const transcensionChallenge = player.currentChallenge.transcension
@@ -118,9 +127,11 @@ export const resetdetails = (input: resetNames) => {
     resetObtainiumText.textContent = ''
   }
 
-  ;(input === 'ascensionChallenge' || input === 'ascension' || input === 'singularity')
-    ? offeringImage.style.display = offeringText.style.display = 'none'
-    : offeringImage.style.display = offeringText.style.display = 'block'
+  if (input === 'ascensionChallenge' || input === 'ascension' || input === 'singularity') {
+    offeringImage.style.display = offeringText.style.display = 'none'
+  } else {
+    offeringImage.style.display = offeringText.style.display = 'block'
+  }
 
   switch (input) {
     case 'prestige':
@@ -222,10 +233,11 @@ export const resetdetails = (input: resetNames) => {
       resetInfo.style.color = 'gold'
       break
     case 'ascension':
+      const ascensionRewards = CalcCorruptionStuff()
       currencyImage1.style.display = 'none'
       resetCurrencyGain.textContent = ''
       resetInfo.textContent = i18next.t('reset.details.ascension', {
-        cubeAmount: format(CalcCorruptionStuff()[4], 0, true),
+        cubeAmount: format(ascensionRewards.wowCubes, 0, true),
         timeSpent: format(player.ascensionCounter, 0, false),
         realTimeSpent: format(player.ascensionCounterRealReal, 0, false)
       })
@@ -301,21 +313,21 @@ const resetAddHistoryEntry = (input: resetNames, from = 'unknown') => {
 
     resetHistoryAdd('reset', historyEntry)
   } else if (input === 'transcension' || input === 'transcensionChallenge') {
-    // Heuristics: transcend entries are not added when entering or leaving a challenge,
-    // unless a meaningful gain in particles was made. This prevents spam when using the challenge automator.
-    const historyEntry: ResetHistoryEntryTranscend = {
-      seconds: player.transcendcounter,
-      date: Date.now(),
-      offerings: offeringsGiven,
-      kind: 'transcend',
-      mythos: G.transcendPointGain.toString()
-    }
+    // Challenges should not be included in the reset history data, because we say it's not added.
+    if (!isChallenge) {
+      const historyEntry: ResetHistoryEntryTranscend = {
+        seconds: player.transcendcounter,
+        date: Date.now(),
+        offerings: offeringsGiven,
+        kind: 'transcend',
+        mythos: G.transcendPointGain.toString()
+      }
 
-    resetHistoryAdd('reset', historyEntry)
+      resetHistoryAdd('reset', historyEntry)
+    }
   } else if (input === 'reincarnation' || input === 'reincarnationChallenge') {
-    // Heuristics: reincarnate entries are not added when entering or leaving a challenge,
-    // unless a meaningful gain in particles was made. This prevents spam when using the challenge automator.
-    if (!isChallenge || G.reincarnationPointGain.gte(player.reincarnationPoints.div(10))) {
+    // Challenges should not be included in the reset history data.
+    if (!isChallenge) {
       const historyEntry: ResetHistoryEntryReincarnate = {
         seconds: player.reincarnationcounter,
         date: Date.now(),
@@ -336,12 +348,12 @@ const resetAddHistoryEntry = (input: resetNames, from = 'unknown') => {
         date: Date.now(),
         c10Completions: player.challengecompletions[10],
         usedCorruptions: player.corruptions.used.loadout,
-        corruptionScore: corruptionMetaData[3],
-        wowCubes: corruptionMetaData[4],
-        wowTesseracts: corruptionMetaData[5],
-        wowHypercubes: corruptionMetaData[6],
-        wowPlatonicCubes: corruptionMetaData[7],
-        wowHepteracts: corruptionMetaData[8],
+        corruptionScore: corruptionMetaData.effectiveScore,
+        wowCubes: corruptionMetaData.wowCubes,
+        wowTesseracts: corruptionMetaData.wowTesseracts,
+        wowHypercubes: corruptionMetaData.wowHypercubes,
+        wowPlatonicCubes: corruptionMetaData.wowPlatonicCubes,
+        wowHepteracts: corruptionMetaData.wowHepteracts,
         kind: 'ascend'
       }
 
@@ -398,44 +410,50 @@ export const updateReincarnationCount = (count: number) => {
 }
 
 export const reset = (input: resetNames, fast = false, from = 'unknown') => {
+  console.log(`reset called with input: ${input}, fast: ${fast}, from: ${from}`)
+  console.log(player.challengecompletions[10])
   // Handle adding history entries before actually resetting data, to ensure optimal accuracy.
   resetAddHistoryEntry(input, from)
 
+  const transcensionCheck = player.coinsThisTranscension.gte(1e100)
+  const reincarnationCheck = player.transcendShards.gte(1e300)
   const obtainiumToGain = calculateObtainium()
+  const ascensionRewards = CalcCorruptionStuff()
+  const ascensionCountToBeGained = calculateAscensionCount()
 
   resetOfferings()
   resetUpgrades(1)
-  player.coins = new Decimal('102')
-  player.coinsThisPrestige = new Decimal('100')
+  player.coins = Decimal.fromString('100')
+  player.coinsThisPrestige = Decimal.fromString('100')
   player.firstOwnedCoin = 0
-  player.firstGeneratedCoin = new Decimal('0')
-  player.firstCostCoin = new Decimal('100')
+  player.firstGeneratedCoin = Decimal.fromString('0')
+  player.firstCostCoin = Decimal.fromString('100')
   player.secondOwnedCoin = 0
-  player.secondGeneratedCoin = new Decimal('0')
-  player.secondCostCoin = new Decimal('1e3')
+  player.secondGeneratedCoin = Decimal.fromString('0')
+  player.secondCostCoin = Decimal.fromString('1e3')
   player.thirdOwnedCoin = 0
-  player.thirdGeneratedCoin = new Decimal('0')
-  player.thirdCostCoin = new Decimal('2e4')
+  player.thirdGeneratedCoin = Decimal.fromString('0')
+  player.thirdCostCoin = Decimal.fromString('2e4')
   player.fourthOwnedCoin = 0
-  player.fourthGeneratedCoin = new Decimal('0')
-  player.fourthCostCoin = new Decimal('4e5')
+  player.fourthGeneratedCoin = Decimal.fromString('0')
+  player.fourthCostCoin = Decimal.fromString('4e5')
   player.fifthOwnedCoin = 0
-  player.fifthGeneratedCoin = new Decimal('0')
-  player.fifthCostCoin = new Decimal('8e6')
-  player.firstGeneratedDiamonds = new Decimal('0')
-  player.secondGeneratedDiamonds = new Decimal('0')
-  player.thirdGeneratedDiamonds = new Decimal('0')
-  player.fourthGeneratedDiamonds = new Decimal('0')
-  player.fifthGeneratedDiamonds = new Decimal('0')
-  player.multiplierCost = new Decimal('1e4')
+  player.fifthGeneratedCoin = Decimal.fromString('0')
+  player.fifthCostCoin = Decimal.fromString('8e6')
+  player.firstGeneratedDiamonds = Decimal.fromString('0')
+  player.secondGeneratedDiamonds = Decimal.fromString('0')
+  player.thirdGeneratedDiamonds = Decimal.fromString('0')
+  player.fourthGeneratedDiamonds = Decimal.fromString('0')
+  player.fifthGeneratedDiamonds = Decimal.fromString('0')
+  player.multiplierCost = Decimal.fromString('1e4')
   player.multiplierBought = 0
-  player.acceleratorCost = new Decimal('500')
+  player.acceleratorCost = Decimal.fromString('500')
   player.acceleratorBought = 0
 
   updatePrestigeCount(1)
 
   player.prestigePoints = player.prestigePoints.add(G.prestigePointGain)
-  player.prestigeShards = new Decimal('0')
+  player.prestigeShards = Decimal.fromString('0')
   player.prestigenoaccelerator = true
   player.prestigenomultiplier = true
   player.prestigenocoinupgrades = true
@@ -462,54 +480,49 @@ export const reset = (input: resetNames, fast = false, from = 'unknown') => {
     player.fastestprestige = player.prestigecounter
   }
 
-  G.prestigePointGain = new Decimal('0')
+  G.prestigePointGain = Decimal.fromString('0')
 
   player.prestigecounter = 0
   G.autoResetTimers.prestige = 0
 
-  G.generatorPower = new Decimal(1)
+  G.generatorPower = Decimal.fromString('1')
 
-  const types = [
-    'transcension',
-    'transcensionChallenge',
-    'reincarnation',
-    'reincarnationChallenge',
-    'ascension',
-    'ascensionChallenge'
-  ]
-  if (types.includes(input)) {
+  if (resetTypes.has(input)) {
     resetUpgrades(2)
-    player.coinsThisTranscension = new Decimal('100')
+    player.coinsThisTranscension = Decimal.fromString('100')
     player.firstOwnedDiamonds = 0
-    player.firstCostDiamonds = new Decimal('100')
+    player.firstCostDiamonds = Decimal.fromString('100')
     player.secondOwnedDiamonds = 0
-    player.secondCostDiamonds = new Decimal('1e5')
+    player.secondCostDiamonds = Decimal.fromString('1e5')
     player.thirdOwnedDiamonds = 0
-    player.thirdCostDiamonds = new Decimal('1e15')
+    player.thirdCostDiamonds = Decimal.fromString('1e15')
     player.fourthOwnedDiamonds = 0
-    player.fourthCostDiamonds = new Decimal('1e40')
+    player.fourthCostDiamonds = Decimal.fromString('1e40')
     player.fifthOwnedDiamonds = 0
-    player.fifthCostDiamonds = new Decimal('1e100')
-    player.firstGeneratedMythos = new Decimal('0')
-    player.secondGeneratedMythos = new Decimal('0')
-    player.thirdGeneratedMythos = new Decimal('0')
-    player.fourthGeneratedMythos = new Decimal('0')
-    player.fifthGeneratedMythos = new Decimal('0')
+    player.fifthCostDiamonds = Decimal.fromString('1e100')
+    player.firstGeneratedMythos = Decimal.fromString('0')
+    player.secondGeneratedMythos = Decimal.fromString('0')
+    player.thirdGeneratedMythos = Decimal.fromString('0')
+    player.fourthGeneratedMythos = Decimal.fromString('0')
+    player.fifthGeneratedMythos = Decimal.fromString('0')
     player.acceleratorBoostBought = 0
-    player.acceleratorBoostCost = new Decimal('1e3')
+    player.acceleratorBoostCost = Decimal.fromString('1e3')
 
-    updateTranscensionCount(1)
+    if (transcensionCheck) {
+      updateTranscensionCount(1)
+    }
+
     awardAchievementGroup('transcensionCount')
 
-    player.prestigePoints = new Decimal('0')
+    player.prestigePoints = Decimal.fromString('0')
     player.transcendPoints = player.transcendPoints.add(G.transcendPointGain)
-    player.transcendShards = new Decimal('0')
+    player.transcendShards = Decimal.fromString('0')
     player.transcendnocoinupgrades = true
     player.transcendnocoinorprestigeupgrades = true
     player.transcendnoaccelerator = true
     player.transcendnomultiplier = true
 
-    G.transcendPointGain = new Decimal('0')
+    G.transcendPointGain = Decimal.fromString('0')
 
     if (getLevelMilestone('tier1CrystalAutobuy') === 1) {
       player.firstOwnedDiamonds += 1
@@ -550,42 +563,48 @@ export const reset = (input: resetNames, fast = false, from = 'unknown') => {
     awardAchievementGroup('ascensionCount')
     awardUngroupedAchievement('ascended')
 
-    player.obtainium = player.obtainium.add(obtainiumToGain)
+    /* When entering a Reincarnation Challenge, we "force" a Reincarnation. This is to ensure that
+       we only credit Obtainium and Reincarnation Count from a Reincarnation when the threshold
+       to Reincarnate normally is reached (1e300 Transcension Shards).
+    */
+    if (reincarnationCheck) {
+      player.obtainium = player.obtainium.add(obtainiumToGain)
+      updateReincarnationCount(1)
+    }
 
     player.currentChallenge.transcension = 0
     resetUpgrades(3)
-    player.coinsThisReincarnation = new Decimal('100')
+    player.coinsThisReincarnation = Decimal.fromString('100')
     player.firstOwnedMythos = 0
-    player.firstCostMythos = new Decimal('1')
+    player.firstCostMythos = Decimal.fromString('1')
     player.secondOwnedMythos = 0
-    player.secondCostMythos = new Decimal('1e2')
+    player.secondCostMythos = Decimal.fromString('1e2')
     player.thirdOwnedMythos = 0
-    player.thirdCostMythos = new Decimal('1e4')
+    player.thirdCostMythos = Decimal.fromString('1e4')
     player.fourthOwnedMythos = 0
-    player.fourthCostMythos = new Decimal('1e8')
+    player.fourthCostMythos = Decimal.fromString('1e8')
     player.fifthOwnedMythos = 0
-    player.fifthCostMythos = new Decimal('1e16')
-    player.firstGeneratedParticles = new Decimal('0')
-    player.secondGeneratedParticles = new Decimal('0')
-    player.thirdGeneratedParticles = new Decimal('0')
-    player.fourthGeneratedParticles = new Decimal('0')
-    player.fifthGeneratedParticles = new Decimal('0')
+    player.fifthCostMythos = Decimal.fromString('1e16')
+    player.firstGeneratedParticles = Decimal.fromString('0')
+    player.secondGeneratedParticles = Decimal.fromString('0')
+    player.thirdGeneratedParticles = Decimal.fromString('0')
+    player.fourthGeneratedParticles = Decimal.fromString('0')
+    player.fifthGeneratedParticles = Decimal.fromString('0')
 
-    updateReincarnationCount(1)
     awardAchievementGroup('reincarnationCount')
 
-    player.transcendPoints = new Decimal('0')
+    player.transcendPoints = Decimal.fromString('0')
     player.reincarnationPoints = player.reincarnationPoints.add(G.reincarnationPointGain)
-    player.reincarnationShards = new Decimal('0')
+    player.reincarnationShards = Decimal.fromString('0')
     player.challengecompletions[1] = 0
     player.challengecompletions[2] = 0
     player.challengecompletions[3] = 0
     player.challengecompletions[4] = 0
     player.challengecompletions[5] = 0
 
-    G.reincarnationPointGain = new Decimal('0')
+    G.reincarnationPointGain = Decimal.fromString('0')
 
-    if (player.shopUpgrades.instantChallenge > 0 && player.currentChallenge.reincarnation === 0) {
+    if (getShopUpgradeEffects('instantChallenge', 'unlocked')) {
       player.challengecompletions[1] = player.highestchallengecompletions[1]
       player.challengecompletions[2] = player.highestchallengecompletions[2]
       player.challengecompletions[3] = player.highestchallengecompletions[3]
@@ -600,7 +619,7 @@ export const reset = (input: resetNames, fast = false, from = 'unknown') => {
     player.reincarnatenoaccelerator = true
     player.reincarnatenomultiplier = true
 
-    if (player.reincarnationcounter < player.fastestreincarnate && player.currentChallenge.reincarnation === 0) {
+    if (player.reincarnationcounter < player.fastestreincarnate) {
       player.fastestreincarnate = player.reincarnationcounter
     }
 
@@ -609,32 +628,24 @@ export const reset = (input: resetNames, fast = false, from = 'unknown') => {
   }
 
   if (input === 'ascension' || input === 'ascensionChallenge' || input === 'singularity') {
-    const metaData = CalcCorruptionStuff()
     if (player.challengecompletions[10] > 0) {
       awardAchievementGroup('ascensionScore')
     }
     // reset auto challenges
     player.currentChallenge.transcension = 0
     player.currentChallenge.reincarnation = 0
+    // reset challenge sweep state machine
+    resetChallengeSweep()
 
     // The start of the auto challenge to improve QoL starts with C10
-    if (
-      input === 'ascensionChallenge' && player.currentChallenge.ascension > 10 && player.highestSingularityCount >= 2
-      && player.autoChallengeToggles[10]
-    ) {
-      player.autoChallengeIndex = 10
-    } else {
-      player.autoChallengeIndex = 1
-    }
-    toggleAutoChallengeModeText('START')
+    player.autoChallengeIndex = 1
 
-    G.autoChallengeTimerIncrement = 0
     // reset rest
     resetResearches()
     resetAnts(AntSacrificeTiers.ascension)
     resetTalismanData('ascension')
-    player.reincarnationPoints = new Decimal('0')
-    player.reincarnationShards = new Decimal('0')
+    player.reincarnationPoints = Decimal.fromString('0')
+    player.reincarnationShards = Decimal.fromString('0')
 
     for (let j = 61; j <= 80; j++) {
       player.upgrades[j] = 0
@@ -647,12 +658,12 @@ export const reset = (input: resetNames, fast = false, from = 'unknown') => {
     player.thirdOwnedParticles = 0
     player.fourthOwnedParticles = 0
     player.fifthOwnedParticles = 0
-    player.firstCostParticles = new Decimal('1')
-    player.secondCostParticles = new Decimal('100')
-    player.thirdCostParticles = new Decimal('1e4')
-    player.fourthCostParticles = new Decimal('1e8')
-    player.fifthCostParticles = new Decimal('1e16')
-    player.offerings = new Decimal('0')
+    player.firstCostParticles = Decimal.fromString('1')
+    player.secondCostParticles = Decimal.fromString('100')
+    player.thirdCostParticles = Decimal.fromString('1e4')
+    player.fourthCostParticles = Decimal.fromString('1e8')
+    player.fifthCostParticles = Decimal.fromString('1e16')
+    player.offerings = Decimal.fromString('0')
     player.crystalUpgrades = [0, 0, 0, 0, 0, 0, 0, 0]
 
     resetRunes('ascension')
@@ -667,21 +678,14 @@ export const reset = (input: resetNames, fast = false, from = 'unknown') => {
 
     const c10Completions = player.challengecompletions[10]
 
-    // If challenge 10 is incomplete, you won't get a cube no matter what
-    if (player.challengecompletions[10] > 0 && player.ascensionCounter > 0) {
-      player.ascensionCount += calculateAscensionCount()
-      // Metadata is defined up in the top of the (i > 3.5) case
-      // Protect the cube from developer mistakes
-      if (
-        isFinite(metaData[4]) && isFinite(metaData[5]) && isFinite(metaData[6]) && isFinite(metaData[7])
-        && isFinite(metaData[8])
-      ) {
-        player.wowCubes.add(metaData[4])
-        player.wowTesseracts.add(metaData[5])
-        player.wowHypercubes.add(metaData[6])
-        player.wowPlatonicCubes.add(metaData[7])
-        player.wowAbyssals = Math.min(1e300, player.wowAbyssals + metaData[8])
-      }
+    // Only reward Ascension-level rewards if we have a Challenge 10 completion (the requirement for Ascension)
+    if (player.challengecompletions[10] > 0) {
+      player.ascensionCount += ascensionCountToBeGained
+      player.wowCubes.add(ascensionRewards.wowCubes)
+      player.wowTesseracts.add(ascensionRewards.wowTesseracts)
+      player.wowHypercubes.add(ascensionRewards.wowHypercubes)
+      player.wowPlatonicCubes.add(ascensionRewards.wowPlatonicCubes)
+      player.wowAbyssals = Math.min(1e300, player.wowAbyssals + ascensionRewards.wowHepteracts)
     }
 
     for (let j = 1; j <= 10; j++) {
@@ -695,7 +699,7 @@ export const reset = (input: resetNames, fast = false, from = 'unknown') => {
 
     for (let j = 1; j <= (200); j++) {
       const id = `res${j}`
-      if (player.researches[j] > 0 && isResearchMaxed(j)) {
+      if (player.researches[j] > 0 && !isResearchMaxed(j)) {
         updateClassList(id, ['researchPurchased'], [
           'researchAvailable',
           'researchMaxed',
@@ -804,7 +808,8 @@ export const reset = (input: resetNames, fast = false, from = 'unknown') => {
         const orbsAmount = Math.floor(heptAutoSpend / 250000)
         if (player.wowAbyssals - (250000 * orbsAmount) >= 0) {
           player.overfluxOrbs += orbsAmount
-          player.overfluxPowder += player.shopUpgrades.powderAuto * calculatePowderConversion() * orbsAmount / 100
+          player.overfluxPowder += getShopUpgradeEffects('powderAuto', 'automaticPowderFraction')
+            * calculatePowderConversion() * orbsAmount
           player.wowAbyssals -= 250000 * orbsAmount
         }
         if (player.wowAbyssals < 0) {
@@ -814,7 +819,10 @@ export const reset = (input: resetNames, fast = false, from = 'unknown') => {
     }
 
     // Autobuy tesseract buildings (Mode: PERCENTAGE)
-    if (player.researches[190] > 0 && player.tesseractAutoBuyerToggle === 1 && player.resettoggle4 === 2) {
+    if (
+      player.researches[190] > 0 && player.tesseractAutoBuyerToggle
+      && player.resetToggleModes.ascension === AutoAscensionModes.percentage
+    ) {
       const ownedBuildings: TesseractBuildings = [null, null, null, null, null]
       for (let i = 1; i <= 5; i++) {
         if (player.autoTesseracts[i]) {
@@ -847,7 +855,7 @@ export const reset = (input: resetNames, fast = false, from = 'unknown') => {
         player.wowCubes.open(Math.floor(Number(player.wowCubes) * player.openCubes / 100), false)
       }
       if (player.autoOpenTesseracts && player.openTesseracts !== 0 && player.challengecompletions[11] > 0) {
-        if (player.tesseractAutoBuyerToggle !== 1 || player.resettoggle4 === 2) {
+        if (!player.tesseractAutoBuyerToggle || player.resetToggleModes.ascension === AutoAscensionModes.percentage) {
           player.wowTesseracts.open(Math.floor(Number(player.wowTesseracts) * player.openTesseracts / 100), false)
         }
       }
@@ -896,15 +904,15 @@ export const reset = (input: resetNames, fast = false, from = 'unknown') => {
     player.unlocks.platonics = false
 
     player.ascendBuilding1.owned = 0
-    player.ascendBuilding1.generated = new Decimal('0')
+    player.ascendBuilding1.generated = Decimal.fromString('0')
     player.ascendBuilding2.owned = 0
-    player.ascendBuilding2.generated = new Decimal('0')
+    player.ascendBuilding2.generated = Decimal.fromString('0')
     player.ascendBuilding3.owned = 0
-    player.ascendBuilding3.generated = new Decimal('0')
+    player.ascendBuilding3.generated = Decimal.fromString('0')
     player.ascendBuilding4.owned = 0
-    player.ascendBuilding4.generated = new Decimal('0')
+    player.ascendBuilding4.generated = Decimal.fromString('0')
     player.ascendBuilding5.owned = 0
-    player.ascendBuilding5.generated = new Decimal('0')
+    player.ascendBuilding5.generated = Decimal.fromString('0')
 
     player.constantUpgrades = [null, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
@@ -919,14 +927,10 @@ export const reset = (input: resetNames, fast = false, from = 'unknown') => {
     }
   }
 
-  if (!fast) {
-    revealStuff()
-  }
+  revealStuff()
   if (input === 'transcensionChallenge' || input === 'reincarnationChallenge' || input === 'ascensionChallenge') {
     updateChallengeDisplay()
   }
-
-  updateAll()
 }
 
 /**
@@ -936,9 +940,9 @@ export const updateSingularityAchievements = (): void => {
   awardAchievementGroup('singularityCount')
 }
 
-export const updateSingularityMilestoneAwards = (singularityReset = true): void => {
+const updateSingularityMilestoneAwards = (singularityReset = true): void => {
   if (player.highestSingularityCount >= 2) { // Singularity 2
-    player.transcendPoints = new Decimal('1001')
+    player.transcendPoints = Decimal.fromString('1001')
     player.firstOwnedCoin = 1
     player.unlocks.coinone = true
     player.unlocks.cointwo = true
@@ -949,39 +953,27 @@ export const updateSingularityMilestoneAwards = (singularityReset = true): void 
     player.unlocks.transcend = true
   }
   if (player.highestSingularityCount >= 3) { // Singularity 3
-    if (player.currentChallenge.ascension !== 12) {
-      player.reincarnationPoints = new Decimal('10')
-    }
+    player.reincarnationPoints = Decimal.fromString('10')
     player.unlocks.reincarnate = true
     player.unlocks.rrow1 = true
     player.researches[47] = 1
   }
   if (player.highestSingularityCount >= 4) { // Singularity 4
-    if (player.currentChallenge.ascension !== 14) {
-      player.obtainium = new Decimal(Math.floor(
-        500 * calculateSingularityDebuff('Researches')
-      ))
-    }
-    if (player.currentChallenge.ascension !== 12) {
-      player.reincarnationPoints = new Decimal('1e16')
-    }
+    player.obtainium = Decimal.fromNumber(Math.floor(
+      500 * calculateSingularityDebuff('Researches')
+    ))
+    player.reincarnationPoints = Decimal.fromString('1e16')
     player.challengecompletions[6] = 1
     player.highestchallengecompletions[6] = 1
   }
-  const shopItemPerk_5 = ['offeringAuto', 'offeringEX', 'obtainiumAuto', 'obtainiumEX', 'antSpeed', 'cashGrab'] as const
   const perk_5 = player.highestSingularityCount >= 5
   if (perk_5 && singularityReset) { // Singularity 5
-    for (const key of shopItemPerk_5) {
-      player.shopUpgrades[key] = 10
-    }
     player.cubeUpgrades[7] = 1
   }
   if (player.highestSingularityCount >= 7) { // Singularity 7
     player.challengecompletions[7] = 1
     player.highestchallengecompletions[7] = 1
-    if (player.currentChallenge.ascension !== 12) {
-      player.reincarnationPoints = new Decimal('1e100')
-    }
+    player.reincarnationPoints = Decimal.fromString('1e100')
   }
   if (player.highestSingularityCount >= 10) { // Singularity 10
     player.challengecompletions[8] = 1
@@ -998,29 +990,16 @@ export const updateSingularityMilestoneAwards = (singularityReset = true): void 
   if (player.highestSingularityCount >= 15) {
     player.challengecompletions[8] = 5
     player.highestchallengecompletions[8] = 5
-    if (player.currentChallenge.ascension !== 12) {
-      player.reincarnationPoints = new Decimal('2.22e2222')
-    }
+    player.reincarnationPoints = Decimal.fromString('2.22e2222')
     player.cubeUpgrades[20] = 1
   }
   const perk_20 = player.highestSingularityCount >= 20
   if (perk_20) {
-    const shopItemPerk_20 = [
-      'offeringAuto',
-      'offeringEX',
-      'obtainiumAuto',
-      'obtainiumEX',
-      'antSpeed',
-      'cashGrab'
-    ] as const
     player.challengecompletions[9] = 1
     player.highestchallengecompletions[9] = 1
     player.unlocks.talismans = true
     player.unlocks.blessings = true
-    player.ants.crumbs = new Decimal('1e100')
-    for (const key of shopItemPerk_20) {
-      player.shopUpgrades[key] = shopData[key].maxLevel
-    }
+    player.ants.crumbs = Decimal.fromString('1e100')
   }
   if (player.highestSingularityCount >= 30) {
     player.researches[130] = 1
@@ -1037,7 +1016,7 @@ export const updateSingularityMilestoneAwards = (singularityReset = true): void 
     player.cubeUpgrades[72] = 1
   }
 
-  if (getGQUpgradeEffect('platonicAlpha') && player.platonicUpgrades[5] === 0) {
+  if (getGQUpgradeEffect('platonicAlpha', 'unlocked') && player.platonicUpgrades[5] === 0) {
     player.platonicUpgrades[5] = 1
     updatePlatonicUpgradeBG(5)
   }
@@ -1058,44 +1037,7 @@ export const updateSingularityMilestoneAwards = (singularityReset = true): void 
       updateResearchBG(j)
     }
   }
-  updateSingularityGlobalPerks()
   revealStuff()
-}
-
-// updates singularity perks that do not get saved to player object
-// so that we can call on save load to fix game state
-export const updateSingularityGlobalPerks = () => {
-  const perk_5 = player.highestSingularityCount >= 5
-  const shopItemPerk_5 = ['offeringAuto', 'offeringEX', 'obtainiumAuto', 'obtainiumEX', 'antSpeed', 'cashGrab'] as const
-  for (const key of shopItemPerk_5) {
-    shopData[key].refundMinimumLevel = perk_5 ? 10 : key.endsWith('Auto') ? 1 : 0
-  }
-
-  const perk_20 = player.highestSingularityCount >= 20
-  const shopItemPerk_20 = [
-    'offeringAuto',
-    'offeringEX',
-    'obtainiumAuto',
-    'obtainiumEX',
-    'antSpeed',
-    'cashGrab'
-  ] as const
-  for (const key of shopItemPerk_20) {
-    shopData[key].refundable = !perk_20
-  }
-
-  const perk_51 = player.highestSingularityCount >= 51
-  const shopItemPerk_51 = [
-    'seasonPass',
-    'seasonPass2',
-    'seasonPass3',
-    'seasonPassY',
-    'chronometer',
-    'chronometer2'
-  ] as const
-  for (const key of shopItemPerk_51) {
-    shopData[key].refundable = !perk_51
-  }
 }
 
 export const singularity = (setSingNumber = -1) => {
@@ -1179,7 +1121,7 @@ export const singularity = (setSingNumber = -1) => {
   }
 
   player.totalQuarksEver += player.quarksThisSingularity
-  forceResetShopUpgrades()
+  resetShopUpgradesOnSingularity()
 
   const hold = playerJsonSchema.parse(deepClone()(blankSave))
 
@@ -1225,7 +1167,7 @@ export const singularity = (setSingNumber = -1) => {
     hold.ants.masteries[ant].highestMastery = player.ants.masteries[ant].highestMastery
   }
 
-  if (!player.singularityChallenges.limitedTime.rewards.preserveQuarks) {
+  if (!getSingularityChallengeEffect('limitedTime', 'preserveQuarks')) {
     player.worlds.reset()
     hold.worlds = Number(hold.worlds)
   } else {
@@ -1248,10 +1190,7 @@ export const singularity = (setSingNumber = -1) => {
   hold.corruptions.showStats = player.corruptions.showStats
   hold.toggles = player.toggles
   hold.retrychallenges = player.retrychallenges
-  hold.resettoggle1 = player.resettoggle1
-  hold.resettoggle2 = player.resettoggle2
-  hold.resettoggle3 = player.resettoggle3
-  hold.resettoggle4 = player.resettoggle4
+  hold.resetToggleModes = player.resetToggleModes
   hold.coinbuyamount = player.coinbuyamount
   hold.crystalbuyamount = player.crystalbuyamount
   hold.mythosbuyamount = player.mythosbuyamount
@@ -1307,13 +1246,13 @@ export const singularity = (setSingNumber = -1) => {
   hold.notation = player.notation
   hold.firstPlayed = player.firstPlayed
   hold.autoCubeUpgradesToggle = player.autoCubeUpgradesToggle
+  hold.maxPlatToggle = player.maxPlatToggle
   hold.autoPlatonicUpgradesToggle = player.autoPlatonicUpgradesToggle
   hold.insideSingularityChallenge = player.insideSingularityChallenge
   hold.redAmbrosia = player.redAmbrosia
   hold.lifetimeRedAmbrosia = player.lifetimeRedAmbrosia
   hold.redAmbrosiaTime = player.redAmbrosiaTime
   hold.redAmbrosiaUpgrades = player.redAmbrosiaUpgrades
-  hold.visitedAmbrosiaSubtabRed = player.visitedAmbrosiaSubtabRed
   hold.singularityChallenges = Object.fromEntries(
     Object.entries(player.singularityChallenges).map(([key, value]) => {
       return [key, {
@@ -1331,10 +1270,13 @@ export const singularity = (setSingNumber = -1) => {
 
   hold.ambrosia = player.ambrosia
   hold.lifetimeAmbrosia = player.lifetimeAmbrosia
-  hold.visitedAmbrosiaSubtab = player.visitedAmbrosiaSubtab
   hold.blueberryTime = player.blueberryTime
   hold.blueberryLoadouts = player.blueberryLoadouts
-  hold.blueberryLoadoutMode = player.blueberryLoadoutMode as BlueberryLoadoutMode
+  hold.blueberryLoadoutMode = player.blueberryLoadoutMode
+  hold.goldenQuarksTimer = player.goldenQuarksTimer
+  hold.quarkstimer = player.quarkstimer
+
+  hold.stats = player.stats
 
   const saveCode42 = player.codes.get(42) ?? false
   const saveCode43 = player.codes.get(43) ?? false
@@ -1374,9 +1316,9 @@ export const singularity = (setSingNumber = -1) => {
 
 const resetUpgrades = (i: number) => {
   if (i > 2.5) {
-    for (let i = 41; i < 61; i++) {
-      if (i !== 46) {
-        player.upgrades[i] = 0
+    for (let j = 41; j < 61; j++) {
+      if (j !== 46) {
+        player.upgrades[j] = 0
       }
     }
 
@@ -1475,9 +1417,41 @@ export const getResetResearches = () => {
 }
 
 const resetResearches = () => {
-  player.obtainium = new Decimal(0)
+  player.obtainium = Decimal.fromString('0')
 
   for (const item of getResetResearches()) {
     player.researches[item] = 0
+  }
+}
+
+export const applyChallengeInitialModifiers = (
+  challengeType: 'transcensionChallenge' | 'reincarnationChallenge' | 'ascensionChallenge',
+  chalNum: number
+): void => {
+  switch (challengeType) {
+    // There is no existing modifier for Transcension Challenges
+    case 'reincarnationChallenge':
+      {
+        // Transcend Challenges set to 0
+        for (let i = 1; i <= 5; i++) {
+          player.challengecompletions[i] = 0
+        }
+        player.crystalUpgrades = [0, 0, 0, 0, 0, 0, 0, 0]
+      }
+      break
+    case 'ascensionChallenge': {
+      if (player.highestSingularityCount >= 2 && player.autoChallengeToggles[10]) {
+        player.autoChallengeIndex = 10
+      }
+      if (chalNum === 12) {
+        player.reincarnationPoints = Decimal.fromString('0')
+      }
+      if (chalNum === 14) {
+        player.obtainium = Decimal.fromString('0')
+      }
+      if (chalNum === 15) {
+        player.corruptions.used = new CorruptionLoadout(c15Corruptions)
+      }
+    }
   }
 }

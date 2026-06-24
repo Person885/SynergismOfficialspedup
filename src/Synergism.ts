@@ -1,3 +1,4 @@
+// eslint-disable-next-line no-unassigned-import
 import '@ungap/custom-elements'
 import Decimal, { type DecimalSource } from 'break_infinity.js'
 import LZString from 'lz-string'
@@ -8,11 +9,12 @@ import {
   challenge15ScoreMultiplier,
   challengeDisplay,
   challengeRequirement,
+  clearStateChangeTimer,
   getChallengeConditions,
   getMaxChallenges,
-  getNextChallenge,
+  getNextAscensionChallenge,
   highestChallengeRewards,
-  runChallengeSweep
+  tickChallengeSweep
 } from './Challenges'
 import { btoa } from './Utility'
 import { blankGlobals, Globals as G } from './Variables'
@@ -23,12 +25,14 @@ import {
   awardUngroupedAchievement,
   buildingAchievementCheck,
   challengeAchievementCheck,
+  computeAchievementPoints,
   generateAchievementHTMLs,
   getAchievementReward,
   numAchievements,
   type ProgressiveAchievements,
   progressiveAchievements,
   resetAchievementCheck,
+  syncSteamAchievements,
   updateAchievementPoints,
   updateAllGroupedAchievementProgress,
   updateAllProgressiveAchievementProgress,
@@ -79,6 +83,7 @@ import { addTimers, automaticTools } from './Helper'
 import { resetHistoryRenderAllTables } from './History'
 import {
   buyResearch,
+  isResearchUnlocked,
   refundOvercapResearches,
   researchData,
   researchOrderByCost,
@@ -88,13 +93,13 @@ import {
   updateResearchRoomba
 } from './Research'
 import {
+  applyChallengeInitialModifiers,
   reset,
   resetrepeat,
   singularity,
   updateAutoCubesOpens,
   updateAutoReset,
   updateSingularityAchievements,
-  updateSingularityGlobalPerks,
   updateTesseractAutoBuyAmount
 } from './Reset'
 import {
@@ -107,7 +112,7 @@ import {
   sumOfRuneLevels,
   updateAllRuneLevelsFromEXP
 } from './Runes'
-import { c15RewardUpdate } from './Statistics'
+import { c15RewardUpdate, updateDisplayC15Rewards } from './Statistics'
 import {
   buyTalismanLevelToRarityIncrease,
   generateTalismansHTML,
@@ -122,13 +127,17 @@ import {
 } from './Talismans'
 import { calculatetax } from './Tax'
 import {
+  AutoAscensionModes,
+  AutoAscensionResetModes,
   autoCubeUpgradesToggle,
   autoPlatonicUpgradesToggle,
+  AutoResetModes,
+  setAutoAscendResetActiveText,
+  setAutoAscendResetModeText,
+  setAutoResetModeTexts,
   toggleAntsSubtab,
   toggleAscStatPerSecond,
   toggleauto,
-  toggleAutoAscend,
-  toggleAutoChallengeModeText,
   toggleChallenges,
   toggleShops,
   updateAutoChallenge,
@@ -175,7 +184,7 @@ import {
   updateMaxTokens,
   updateTokens
 } from './Campaign'
-import { dev, lastUpdated, prod, testing, version } from './Config'
+import { dev, lastUpdated, platform, prod, testing, ticksPerSecond, version } from './Config'
 import { WowCubes, WowHypercubes, WowPlatonicCubes, WowTesseracts } from './CubeExperimental'
 import { eventCheck } from './Event'
 import { autobuyAnts } from './Features/Ants'
@@ -199,7 +208,7 @@ import { init as i18nInit } from './i18n'
 import { generateLevelMilestoneHTMLS, generateLevelRewardHTMLs, getLevelMilestone } from './Levels'
 import { handleLogin } from './Login'
 import { fetchUnreadMessages } from './Messages'
-import { blankOcteractLevelObject, type OcteractDataKeys, octeractUpgrades } from './Octeracts'
+import { blankOcteractLevelObject, type OcteractUpgrades, octeractUpgrades } from './Octeracts'
 import { updatePlatonicUpgradeBG } from './Platonic'
 import { enableStatSymbols } from './Plugins/StatSymbols'
 import { initializePCoinCache, PCoinUpgradeEffects } from './PseudoCoinUpgrades'
@@ -228,7 +237,7 @@ import {
 } from './RuneSpirits'
 import { playerJsonSchema } from './saves/PlayerJsonSchema'
 import { playerUpdateVarSchema } from './saves/PlayerUpdateVarSchema'
-import { updateShopLevels } from './Shop'
+import { getShopUpgradeEffects, updateShopLevels } from './Shop'
 import {
   blankGQLevelObject,
   calculateMaxSingularityLookahead,
@@ -236,6 +245,7 @@ import {
   type SingularityDataKeys
 } from './singularity'
 import {
+  getSingularityChallengeEffect,
   SingularityChallenge,
   singularityChallengeData,
   type SingularityChallengeDataKeys
@@ -243,6 +253,17 @@ import {
 import { changeSubTab, changeTab, getActiveSubTab, Tabs } from './Tabs'
 import { settingAnnotation, settingSymbols, toggleIconSet, toggleTheme } from './Themes'
 import { clearTimeout, clearTimers, setInterval, setTimeout } from './Timers'
+
+const buyAmountTypes = [
+  'coin',
+  'crystal',
+  'mythos',
+  'particle',
+  'offering',
+  'tesseract'
+] as const
+const buildingResources = ['Coin', 'Diamonds', 'Mythos'] as const
+const particleOriginalCosts = [1, 1e2, 1e4, 1e8, 1e16]
 
 export const player: Player = {
   firstPlayed: new Date().toISOString(),
@@ -552,7 +573,8 @@ export const player: Player = {
     infiniteAscent: new Decimal(0),
     antiquities: new Decimal(0),
     horseShoe: new Decimal(0),
-    finiteDescent: new Decimal(0)
+    finiteDescent: new Decimal(0),
+    topHat: new Decimal(0)
   },
 
   runeBlessings: {
@@ -587,12 +609,14 @@ export const player: Player = {
   fastesttranscend: 99999999999,
   fastestreincarnate: 999999999999,
 
-  resettoggle1: 1,
-  resettoggle2: 1,
-  resettoggle3: 1,
-  resettoggle4: 1,
+  resetToggleModes: {
+    prestige: AutoResetModes.amount,
+    transcend: AutoResetModes.amount,
+    reincarnation: AutoResetModes.amount,
+    ascension: AutoAscensionModes.amount
+  },
 
-  tesseractAutoBuyerToggle: 0,
+  tesseractAutoBuyerToggle: false,
   tesseractAutoBuyerAmount: 0,
 
   coinbuyamount: 1,
@@ -695,7 +719,8 @@ export const player: Player = {
     shopRedLuck2: 0,
     shopRedLuck3: 0,
     shopInfiniteShopUpgrades: 0,
-    shopHorseShoe: 0
+    shopHorseShoe: 0,
+    shopPanthema: 0
   },
 
   shopPotionsConsumed: {
@@ -867,7 +892,7 @@ export const player: Player = {
   wowTesseracts: new WowTesseracts(0),
   wowHypercubes: new WowHypercubes(0),
   wowPlatonicCubes: new WowPlatonicCubes(0),
-  saveOfferingToggle: false,
+  maxPlatToggle: true,
   wowAbyssals: 0,
   wowOcteracts: 0,
   totalWowOcteracts: 0,
@@ -942,7 +967,7 @@ export const player: Player = {
 
   ascendShards: new Decimal('0'),
   autoAscend: false,
-  autoAscendMode: 'c10Completions',
+  autoAscendMode: AutoAscensionResetModes.c10Completions,
   autoAscendThreshold: 1,
   autoOpenCubes: false,
   openCubes: 0,
@@ -1103,6 +1128,10 @@ export const player: Player = {
     taxmanLastStand: new SingularityChallenge(
       singularityChallengeData.taxmanLastStand,
       'taxmanLastStand'
+    ),
+    noQuarkUpgrades: new SingularityChallenge(
+      singularityChallengeData.noQuarkUpgrades,
+      'noQuarkUpgrades'
     )
   },
 
@@ -1110,8 +1139,6 @@ export const player: Player = {
   lifetimeAmbrosia: 0,
   ambrosiaRNG: 0,
   blueberryTime: 0,
-  visitedAmbrosiaSubtab: false,
-  visitedAmbrosiaSubtabRed: false,
   spentBlueberries: 0,
 
   blueberryLoadouts: {
@@ -1155,7 +1182,11 @@ export const player: Player = {
   notax:false,
   onemx:false,
   tenx:false,
-  ambbar:false
+  ambbar:false,
+
+  stats: {
+    totalAddCodesUsed: 0
+  }
 }
 
 export const deepClone = () =>
@@ -1192,11 +1223,11 @@ export const saveSynergy = (button?: boolean) => {
 
   player.octUpgrades = Object.fromEntries(
     Object.keys(player.octUpgrades).map((key) => {
-      const k = key as OcteractDataKeys
+      const k = key as OcteractUpgrades
       const ou = octeractUpgrades[k]
       return [key, { level: ou.level, freeLevel: ou.freeLevel, octeractsInvested: ou.octeractsInvested }]
     })
-  ) as Record<OcteractDataKeys, { level: number; freeLevel: number; octeractsInvested: number }>
+  ) as Record<OcteractUpgrades, { level: number; freeLevel: number; octeractsInvested: number }>
 
   player.ambrosiaUpgrades = Object.fromEntries(
     Object.keys(player.ambrosiaUpgrades).map((key) => {
@@ -1267,7 +1298,51 @@ export const saveSynergy = (button?: boolean) => {
     setTimeout(() => (el.textContent = ''), 4000)
   }
 
+  // Auto-sync to Steam Cloud (throttled to every 60 seconds, or immediately on manual save)
+  if (platform === 'steam') {
+    const now = Date.now()
+    if (button || now - lastSteamCloudSync >= 60_000) {
+      lastSteamCloudSync = now
+      void syncToSteamCloud(save)
+    }
+  }
+
   return true
+}
+
+let lastSteamCloudSync = 0
+
+async function syncToSteamCloud (saveData: string) {
+  const { cloudFileExists, cloudReadFile, cloudWriteFile, getSteamId } = await import('./steam/steam')
+  const steamId = await getSteamId()
+  if (!steamId) return
+
+  const saveFileName = `synergism_${steamId}.txt`
+
+  const exists = await cloudFileExists(saveFileName)
+  console.log('[SteamCloud] cloudFileExists:', exists)
+
+  if (exists) {
+    const cloudSave = await cloudReadFile(saveFileName)
+    console.log('[SteamCloud] cloudReadFile returned:', cloudSave ? `string(${cloudSave.length})` : cloudSave)
+
+    if (cloudSave) {
+      try {
+        const parsed = playerUpdateVarSchema.parse(JSON.parse(atob(cloudSave)))
+        const cloudPoints = computeAchievementPoints(parsed.achievements, parsed.progressiveAchievements)
+        console.log('[SteamCloud] achievementPoints:', achievementPoints, 'cloudPoints:', cloudPoints)
+        if (achievementPoints < cloudPoints) {
+          console.log('[SteamCloud] skipping upload, cloud has higher points')
+          return
+        }
+      } catch (e) {
+        console.error('[SteamCloud] failed to parse cloud save:', e)
+      }
+    }
+  }
+
+  const writeResult = await cloudWriteFile(saveFileName, saveData)
+  console.log('[SteamCloud] cloudWriteFile result:', writeResult)
 }
 
 const loadSynergy = () => {
@@ -1403,16 +1478,6 @@ const loadSynergy = () => {
       updatePlatonicUpgradeBG(j)
     }
 
-    // WHY
-    const q = [
-      'coin',
-      'crystal',
-      'mythos',
-      'particle',
-      'offering',
-      'tesseract'
-    ] as const
-
     for (let j = 0; j <= 5; j++) {
       for (let k = 0; k < 6; k++) {
         let d = ''
@@ -1434,11 +1499,11 @@ const loadSynergy = () => {
         if (k === 5) {
           d = '100k'
         }
-        const e = `${q[j]}${d}`
+        const e = `${buyAmountTypes[j]}${d}`
         DOMCacheGetOrSet(e).style.backgroundColor = ''
       }
       let c = ''
-      const curBuyAmount = player[`${q[j]}buyamount` as const]
+      const curBuyAmount = player[`${buyAmountTypes[j]}buyamount` as const]
       if (curBuyAmount === 1) {
         c = 'one'
       }
@@ -1458,7 +1523,7 @@ const loadSynergy = () => {
         c = '100k'
       }
 
-      const b = `${q[j]}${c}`
+      const b = `${buyAmountTypes[j]}${c}`
       DOMCacheGetOrSet(b).style.backgroundColor = 'green'
     }
 
@@ -1706,41 +1771,14 @@ const loadSynergy = () => {
       }
     )
 
-    if (player.resettoggle1 === 1) {
-      DOMCacheGetOrSet('prestigeautotoggle').textContent = i18next.t('toggles.modeAmount')
-    }
-    if (player.resettoggle2 === 1) {
-      DOMCacheGetOrSet('transcendautotoggle').textContent = i18next.t('toggles.modeAmount')
-    }
-    if (player.resettoggle3 === 1) {
-      DOMCacheGetOrSet('reincarnateautotoggle').textContent = i18next.t('toggles.modeAmount')
-    }
-    if (player.resettoggle4 === 1) {
-      DOMCacheGetOrSet('tesseractautobuymode').textContent = i18next.t('toggles.modeAmount')
-    }
+    setAutoResetModeTexts()
 
-    if (player.resettoggle1 === 2) {
-      DOMCacheGetOrSet('prestigeautotoggle').textContent = i18next.t('toggles.modeTime')
-    }
-    if (player.resettoggle2 === 2) {
-      DOMCacheGetOrSet('transcendautotoggle').textContent = i18next.t('toggles.modeTime')
-    }
-    if (player.resettoggle3 === 2) {
-      DOMCacheGetOrSet('reincarnateautotoggle').textContent = i18next.t('toggles.modeTime')
-    }
-    if (player.resettoggle4 === 2) {
-      DOMCacheGetOrSet('tesseractautobuymode').textContent = i18next.t(
-        'toggles.modePercentage'
-      )
-    }
-
-    if (player.tesseractAutoBuyerToggle === 1) {
+    if (player.tesseractAutoBuyerToggle) {
       DOMCacheGetOrSet('tesseractautobuytoggle').textContent = i18next.t(
         'runes.talismans.autoBuyOn'
       )
       DOMCacheGetOrSet('tesseractautobuytoggle').style.border = '2px solid green'
-    }
-    if (player.tesseractAutoBuyerToggle === 2) {
+    } else {
       DOMCacheGetOrSet('tesseractautobuytoggle').textContent = i18next.t(
         'runes.talismans.autoBuyOff'
       )
@@ -1854,11 +1892,17 @@ const loadSynergy = () => {
       )
       DOMCacheGetOrSet('toggleautofortify').style.border = '2px solid red'
     }
-    player.saveOfferingToggle = false // Lint doesnt like it being inside if
-    DOMCacheGetOrSet('saveOffToggle').textContent = i18next.t(
-      'toggles.saveOfferingsOff'
-    )
-    DOMCacheGetOrSet('saveOffToggle').style.color = 'white'
+    if (player.maxPlatToggle) {
+      DOMCacheGetOrSet('maxPlatToggle').textContent = i18next.t(
+        'toggles.maxPlatOn'
+      )
+      DOMCacheGetOrSet('maxPlatToggle').style.color = 'yellow'
+    } else {
+      DOMCacheGetOrSet('maxPlatToggle').textContent = i18next.t(
+        'toggles.maxPlatOff'
+      )
+      DOMCacheGetOrSet('maxPlatToggle').style.color = 'white'
+    }
     if (player.autoAscend) {
       DOMCacheGetOrSet('ascensionAutoEnable').textContent = i18next.t(
         'corruptions.autoAscend.on'
@@ -1920,10 +1964,8 @@ const loadSynergy = () => {
 
     loadSynergyAntHTMLUpdates()
 
-    for (let i = 1; i <= 2; i++) {
-      toggleAutoAscend(0)
-      toggleAutoAscend(1)
-    }
+    setAutoAscendResetActiveText()
+    setAutoAscendResetModeText()
 
     DOMCacheGetOrSet('historyTogglePerSecondButton').textContent = player.historyShowPerSecond
       ? i18next.t('history.perSecondOn')
@@ -1962,12 +2004,14 @@ const loadSynergy = () => {
       )
       DOMCacheGetOrSet('warpAuto').style.border = '2px solid red'
     }
-    DOMCacheGetOrSet('autoHepteractPercentage').textContent = i18next.t(
-      'wowCubes.hepteractForge.autoSetting',
-      {
-        x: `${player.hepteractAutoCraftPercentage}`
-      }
-    )
+    if (player.highestSingularityCount > 0) {
+      DOMCacheGetOrSet('autoHepteractPercentage').textContent = i18next.t(
+        'wowCubes.hepteractForge.autoSetting',
+        {
+          x: `${player.hepteractAutoCraftPercentage}`
+        }
+      )
+    }
     DOMCacheGetOrSet('hepteractToQuarkTradeAuto').textContent = player.overfluxOrbsAutoBuy
       ? i18next.t('general.autoOnColon')
       : i18next.t('general.autoOffColon')
@@ -1985,7 +2029,6 @@ const loadSynergy = () => {
     calculateObtainium()
     resetHistoryRenderAllTables()
     updateSingularityAchievements()
-    updateSingularityGlobalPerks()
 
     // Update the Sing requirements on reload for a challenge if applicable
     if (G.currentSingChallenge !== undefined) {
@@ -1994,12 +2037,13 @@ const loadSynergy = () => {
     }
   }
 
-  // updateAchievementBG()
   if (player.currentChallenge.reincarnation) {
     resetrepeat('reincarnationChallenge')
   } else if (player.currentChallenge.transcension) {
     resetrepeat('transcensionChallenge')
   }
+
+  syncSteamAchievements()
 
   const d = new Date()
   const h = d.getHours()
@@ -2114,49 +2158,6 @@ const FormatList = [
   "Ce",
 ];
 
-// Bad browsers (like Safari) only recently implemented this.
-const supportsFormatToParts = typeof Intl.NumberFormat.prototype.formatToParts === 'function'
-
-// In some browsers, this will return an empty-1 length array (?), causing a "TypeError: Cannot read property 'value' of undefined"
-// if we destructure it... To reproduce: ` const [ { value } ] = []; `
-// https://discord.com/channels/677271830838640680/730669616870981674/830218436201283584
-const IntlFormatter = !supportsFormatToParts
-  ? null
-  : Intl.NumberFormat()
-    .formatToParts(1000.1)
-    .filter((part) => part.type === 'decimal' || part.type === 'group')
-
-// gets the system number delimiter and decimal values, defaults to en-US
-const [{ value: group }, { value: dec }] = IntlFormatter?.length !== 2
-  ? [{ value: ',' }, { value: '.' }]
-  : IntlFormatter
-
-// Number.toLocaleString opts for 2 decimal places
-const locOpts = { minimumFractionDigits: 2, maximumFractionDigits: 2 }
-
-const padEvery = (str: string, places = 3) => {
-  let step = 1
-  let newStr = ''
-  const strParts = str.split('.')
-  // don't take any decimal places
-  for (let i = strParts[0].length - 1; i >= 0; i--) {
-    // pad every [places] places if we aren't at the beginning of the string
-    if (step++ === places && i !== 0) {
-      step = 1
-      newStr = group + str[i] + newStr
-    } else {
-      newStr = str[i] + newStr
-    }
-  }
-  // re-add decimal places
-  if (strParts[1] !== undefined) {
-    newStr += dec + strParts[1]
-  } // see https://www.npmjs.com/package/flatstr
-
-  ;(newStr as unknown as number) | 0
-  return newStr
-}
-
 /**
  * This function displays the numbers such as 1,234 or 1.00e1234 or 1.00e1.234M.
  * @param input value to format
@@ -2181,43 +2182,24 @@ export const format = (
     return '0 [null]'
   }
 
-  // NaN check
-  // biome-ignore lint/suspicious/noSelfCompare: NaN !== NaN
-  if (input !== input) {
+  if (Number.isNaN(input)) {
     return '0 [NaN]'
   }
 
   const inputType = typeof input
 
-  if (
-    // this case handles numbers less than 1e-6 and greater than 0
-    inputType === 'number'
-    && player.notation === 'Default'
-    && (input as number) < (!fractional ? 1e-3 : 1e-15) // arbitrary number, don't change 1e-3
-    && (input as number) > 0 // don't handle negative numbers, probably could be removed
-  ) {
-    return input.toExponential(accuracy)
-  } else if (
-    inputType === 'number'
-    && player.notation === 'Default'
-    && -(input as number) < (!fractional ? 1e-3 : 1e-15) // arbitrary number, don't change 1e-3
-    && -(input as number) > 0
-  ) {
-    return `-${(-input).toExponential(accuracy)}`
-  }
-
   let power!: number
   let mantissa!: number
   if (inputType === 'number') {
     if ((input as number) < 0) {
-      return `-${format(-input, accuracy, long, truncate, fractional)}`
+      return `-${format(-(input as number), accuracy, long, truncate, fractional)}`
     }
     if (input === 0) {
       return '0'
     }
 
     // Gets power and mantissa if input is of type number and isn't 0
-    power = Math.floor(Math.log10(Math.abs(input as number)))
+    power = Math.floor(Math.log10(input as number))
     mantissa = (input as number) / Math.pow(10, power)
   } else if (input instanceof Decimal) {
     if (input.lessThan(0)) {
@@ -2228,8 +2210,9 @@ export const format = (
     mantissa = input.mantissa
   }
 
+  const threshold = 10 - Math.pow(10, long ? -13 : -7)
   // This prevents numbers from jittering between two different powers by rounding errors
-  if (mantissa > 9.9999999) {
+  if (mantissa > threshold) {
     mantissa = 1
     ;++power
   }
@@ -2238,48 +2221,30 @@ export const format = (
     mantissa = 1
   }
 
-  // If the power is less than 15 it's effectively 0
+  // If the power is less than 100 it's effectively 0
+  // To my knowledge the only number that goes as low as e-100 is TD16. || 6030
+  // A bug with 1e-100 being shown as "1.00e-,100" is fixed || rus9384
 
-  if (power < -15) {
+  if (power < -100) {
     return '0'
   }
-  if (player.notation === 'Pure Engineering') {
-    const powerOver = power % 3 < 0 ? 3 + (power % 3) : power % 3
-    power = power - powerOver
-    mantissa = mantissa * Math.pow(10, powerOver)
-  } else if (
-    player.notation === 'Pure Scientific'
-    || player.notation === 'Pure Engineering'
-  ) {
-    if (power >= 1e6) {
-      if (!Number.isFinite(power)) {
-        return 'Infinity'
-      }
-      return `E${format(power, 3)}`
-    }
-    accuracy = power === 2 && accuracy > 2 ? 2 : accuracy
-    if (power >= 6 || power < 0) {
-      accuracy = accuracy < 2 ? 2 : accuracy
-      // Makes the power group 3 with commas
-      const mantissaLook = (
-        Math.floor(mantissa * Math.pow(10, accuracy)) / Math.pow(10, accuracy)
-      ).toLocaleString(undefined, locOpts)
-      const powerLook = padEvery(power.toString())
-      // returns format (1.23e456,789)
-      return `${mantissaLook}e${powerLook}`
-    }
-    mantissa = mantissa * Math.pow(10, power)
-    if (mantissa - Math.floor(mantissa) > 0.9999999) {
-      mantissa = Math.ceil(mantissa)
-    }
-    const mantissaLook = (
-      Math.floor(mantissa * Math.pow(10, accuracy)) / Math.pow(10, accuracy)
-    ).toLocaleString(undefined, {
-      minimumFractionDigits: accuracy,
-      maximumFractionDigits: accuracy
-    })
-    return `${mantissaLook}`
+
+  if (!Number.isFinite(power)) {
+    return 'Infinity'
   }
+
+  // Make the above code apply to Default notation as well
+  // Also make the block below apply to Pure Scientific and Pure Engineering notations || rus9384
+  // This case handles numbers less than 1e-3 and greater than -1e-3
+  if (inputType === 'number' && Math.abs(input as number) < (!fractional ? 1e-3 : 1e-15)) { // Arbitrary number, don't change 1e-3
+    return input.toLocaleString(undefined, {
+      minimumSignificantDigits: 1 + accuracy,
+      maximumSignificantDigits: 1 + accuracy,
+      roundingMode: 'trunc' as const,
+      notation: player.notation === 'Pure Engineering' ? 'engineering' as const : 'scientific' as const
+    }).toLowerCase() // We want 'e' to be in lower case
+  }
+
   // If the power is negative, then we will want to address that separately.
   if (power < 0 && inputType === 'number' && fractional) {
     if (power <= -15) {
@@ -2326,50 +2291,65 @@ export const format = (
   } else if (power < 6 || (long && power < 12)) {
     // If the power is less than 6 or format long and less than 12 use standard formatting (1,234,567)
     // Gets the standard representation of the number, safe as power is guaranteed to be > -12 and < 12
-    let standard = mantissa * Math.pow(10, power)
+    let standard: number
+    if (inputType === 'number') {
+      standard = input as number // Avoid rounding errors introduced by multiplying mantissa with 10 ** exponent
+    } else {
+      standard = mantissa * Math.pow(10, power)
+    }
     let standardString: string
+    let digits = accuracy
+    if (power >= 2 + (long ? 1 : 0)) {
+      digits = 0
+    } else if (power === 2 && accuracy > 2) {
+      digits = 2
+    }
+
     // Rounds up if the number experiences a rounding error
     if (standard - Math.floor(standard) > 0.9999999) {
       standard = Math.ceil(standard)
     }
-    // If the power is less than 1 or format long and less than 3 apply toFixed(accuracy) to get decimal places
-    if ((power < 2 || (long && power < 3)) && accuracy > 0) {
-      standardString = standard.toFixed(
-        power === 2 && accuracy > 2 ? 2 : accuracy
-      )
-    } else {
-      // If it doesn't fit those criteria drop the decimal places
-      standard = Math.floor(standard)
-      standardString = standard.toString()
-    }
 
-    // Split it on the decimal place
-    return padEvery(standardString)
-  } else if (power < 1e6) {
-    // If the power is less than 1e6 then apply standard scientific notation
-    // Makes mantissa be rounded down to 2 decimal places
-    const mantissaLook = (Math.floor(mantissa * 100) / 100).toLocaleString(
-      undefined,
-      locOpts
-    )
-    // Makes the power group 3 with commas
-    const powerLook = padEvery(power.toString())
-    // returns format (1.23e456,789)
-    return `${mantissaLook}e${powerLook}`
+    standardString = standard.toLocaleString(undefined, {
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+      roundingMode: 'trunc' as const
+    })
+    return standardString
+  }
+
+  accuracy = Math.max(3, accuracy + 1)
+  // Only apply Engineering notation if we can see all digits of the exponent || rus9384
+  if (player.notation === 'Pure Engineering' && (power < 1e6 || longExponent && power < 1e12)) {
+    const powerOver = (power % 3 + 3) % 3
+    power -= powerOver
+    mantissa *= Math.pow(10, powerOver)
+  }
+
+  // Number.toLocaleString opts for 'accuracy' decimal places
+  const locOpts: Intl.NumberFormatOptions = {
+    minimumSignificantDigits: accuracy,
+    maximumSignificantDigits: accuracy,
+    roundingMode: 'trunc' as const
+  }
+
+  if (power < 1e6 || (longExponent && power < 1e12)) {
+    // If the power is less than 1e6 then apply standard scientific/engineering notation
+    // Makes mantissa be rounded down to 'accuracy' decimal places
+    const mantissaLook = mantissa.toLocaleString(undefined, locOpts)
+    const powerLook = format(power, 0, longExponent)
+    return `${mantissaLook}e${powerLook}` // Returns format (1.23e456,789)
   } else if (power >= 1e6) {
-    if (!Number.isFinite(power)) {
-      return 'Infinity'
+    // The only difference between Default and Pure Scientific is how it handles numbers larger than 1e1M / E1e6 || rus9384
+    if (player.notation === 'Pure Scientific') {
+      return `E${format(power, 3)}`
     }
 
-    if (longExponent) {
-      const mantissaLook = (Math.floor(mantissa * 100) / 100).toLocaleString(undefined, locOpts)
-      return `${mantissaLook}e${format(power, 0, true)}`
-    }
     // if the power is greater than 1e6 apply notation scientific notation
     // Makes mantissa be rounded down to 2 decimal places
     const mantissaLook = testing && truncate
       ? ''
-      : (Math.floor(mantissa * 100) / 100).toLocaleString(undefined, locOpts)
+      : mantissa.toLocaleString(undefined, locOpts)
 
     // Drops the power down to 4 digits total but never greater than 1000 in increments that equate to notations, (1234000 -> 1.234) ( 12340000 -> 12.34) (123400000 -> 123.4) (1234000000 -> 1.234)
     const powerDigits = Math.ceil(Math.log10(power))
@@ -2476,7 +2456,7 @@ export const updateAllTick = (): void => {
       + calculateAcceleratorCubeBlessing())
 
   if (player.unlocks.prestige) {
-    a *= getRuneEffects('speed').multiplicativeAccelerators
+    a *= getRuneEffects('speed', 'multiplicativeAccelerators')
   }
 
   calculateAcceleratorMultiplier()
@@ -2514,7 +2494,7 @@ export const updateAllTick = (): void => {
 
   G.acceleratorPower = Math.pow(
     1.1
-      + getRuneEffects('speed').acceleratorPower
+      + getRuneEffects('speed', 'acceleratorPower')
       + 1 / 400 * CalcECC('transcend', player.challengecompletions[2])
       + achievementBonus
       + G.tuSevenMulti
@@ -2639,7 +2619,7 @@ export const updateAllMultiplier = (): void => {
     + (1 / 40) * player.researches[13]
     + (3 / 200) * player.researches[14]
     + (1 / 200) * player.researches[15]
-  a *= getRuneEffects('duplication').multiplicativeMultipliers
+  a *= getRuneEffects('duplication', 'multiplicativeMultipliers')
   a *= 1 + (1 / 20) * player.researches[87]
   a *= 1 + (1 / 100) * player.researches[128]
   a *= 1 + (0.8 / 100) * player.researches[143]
@@ -2684,7 +2664,7 @@ export const updateAllMultiplier = (): void => {
 
   let b = 0
   b += Decimal.log(player.transcendShards.add(1), 3)
-  b += getRuneEffects('duplication').multiplierBoosts
+  b += getRuneEffects('duplication', 'multiplierBoosts')
   b += 2 * CalcECC('transcend', player.challengecompletions[1])
   b *= 1 + (11 * player.researches[33]) / 100
   b *= 1 + (11 * player.researches[34]) / 100
@@ -2984,7 +2964,7 @@ export const multipliers = (): void => {
     +getAchievementReward('crystalMultiplier')
   )
   G.globalCrystalMultiplier = G.globalCrystalMultiplier.times(
-    Decimal.pow(10, getRuneEffects('prism').productionLog10)
+    Decimal.pow(10, getRuneEffects('prism', 'productionLog10'))
   )
   if (player.upgrades[36] > 0.5) {
     G.globalCrystalMultiplier = G.globalCrystalMultiplier.times(
@@ -3135,7 +3115,7 @@ export const multipliers = (): void => {
           * Math.min(
             100
               + 1000 * +getAchievementReward('constUpgrade2Buff')
-              + 10 * player.shopUpgrades.constantEX
+              + 10 * getShopUpgradeEffects('constantEX', 'maxPercentIncrease')
               + 1000 * (G.challenge15Rewards.exponent.value - 1)
               + 3 * player.platonicUpgrades[18],
             player.constantUpgrades[2]
@@ -3503,7 +3483,7 @@ export const resourceGain = (dt: number): void => {
       )
     ) {
       void resetCheck('transcensionChallenge', false)
-      G.autoChallengeTimerIncrement = 0
+      clearStateChangeTimer()
     }
   }
   if (reinchal < 9 && reinchal !== 0) {
@@ -3517,7 +3497,7 @@ export const resourceGain = (dt: number): void => {
       )
     ) {
       void resetCheck('reincarnationChallenge', false)
-      G.autoChallengeTimerIncrement = 0
+      clearStateChangeTimer()
     }
   }
   if (reinchal >= 9) {
@@ -3531,7 +3511,7 @@ export const resourceGain = (dt: number): void => {
       )
     ) {
       void resetCheck('reincarnationChallenge', false)
-      G.autoChallengeTimerIncrement = 0
+      clearStateChangeTimer()
     }
   }
   if (ascendchal !== 0 && ascendchal < 15) {
@@ -3555,11 +3535,10 @@ export const resetCurrency = (): void => {
 
   // Calculates the conversion exponent for resets (Challenges 5 and 10 reduce the exponent accordingly).
   if (player.currentChallenge.transcension === 5) {
-    prestigePow = 0.01 / (1 + player.challengecompletions[5])
-    transcendPow = 0.001
+    prestigePow = 0.01
   }
   if (player.currentChallenge.reincarnation === 10) {
-    prestigePow = 1e-4 / (1 + player.challengecompletions[10])
+    prestigePow = 1e-4
     transcendPow = 0.001
   }
   prestigePow *= G.deflationMultiplier[player.corruptions.used.deflation]
@@ -3657,12 +3636,8 @@ export const resetCheck = async (
       && player.challengecompletions[q] < maxCompletions
     ) {
       let maxInc = 1
-      if (player.shopUpgrades.instantChallenge > 0) {
-        maxInc = 10
-      }
-      if (player.shopUpgrades.instantChallenge2 > 0) {
-        maxInc += player.highestSingularityCount
-      }
+      maxInc += getShopUpgradeEffects('instantChallenge', 'extraCompPerTick')
+      maxInc += getShopUpgradeEffects('instantChallenge2', 'extraCompPerTick')
       if (player.currentChallenge.ascension === 13) {
         maxInc = 1
       }
@@ -3695,13 +3670,11 @@ export const resetCheck = async (
       || (player.autoChallengeRunning
         && player.challengecompletions[q] >= maxCompletions)
     ) {
-      toggleAutoChallengeModeText('ENTER')
       player.currentChallenge.transcension = 0
       updateChallengeDisplay()
     }
-    if (player.shopUpgrades.instantChallenge === 0 || leaving) {
+    if (leaving || !getShopUpgradeEffects('instantChallenge', 'unlocked')) {
       reset('transcensionChallenge', false, 'leaveChallenge')
-      player.transcendCount -= 1
     }
   }
 
@@ -3739,12 +3712,8 @@ export const resetCheck = async (
       && player.challengecompletions[q] < maxCompletions
     ) {
       let maxInc = 1
-      if (player.shopUpgrades.instantChallenge > 0) {
-        maxInc = 10
-      }
-      if (player.shopUpgrades.instantChallenge2 > 0) {
-        maxInc += player.highestSingularityCount
-      }
+      maxInc += getShopUpgradeEffects('instantChallenge', 'extraCompPerTick')
+      maxInc += getShopUpgradeEffects('instantChallenge2', 'extraCompPerTick')
       if (player.currentChallenge.ascension === 13) {
         maxInc = 1
       }
@@ -3787,18 +3756,16 @@ export const resetCheck = async (
       || (player.autoChallengeRunning
         && player.challengecompletions[q] >= maxCompletions)
     ) {
-      toggleAutoChallengeModeText('ENTER')
       player.currentChallenge.reincarnation = 0
-      if (player.shopUpgrades.instantChallenge > 0) {
-        for (let i = 1; i <= 5; i++) {
-          player.challengecompletions[i] = player.highestchallengecompletions[i]
+      if (getShopUpgradeEffects('instantChallenge', 'unlocked')) {
+        for (let j = 1; j <= 5; j++) {
+          player.challengecompletions[j] = player.highestchallengecompletions[j]
         }
       }
       updateChallengeDisplay()
     }
-    if (player.shopUpgrades.instantChallenge === 0 || leaving) {
+    if (leaving || !getShopUpgradeEffects('instantChallenge', 'unlocked')) {
       reset('reincarnationChallenge', false, 'leaveChallenge')
-      player.reincarnationCount -= 1
     }
   }
 
@@ -3854,9 +3821,7 @@ export const resetCheck = async (
         updateChallengeLevel(a)
         challengeDisplay(a, false)
       }
-      if (
-        (manual || leaving || player.shopUpgrades.challenge15Auto > 0) // removed a check that ensures always all lv11.. did not seem necessary
-      ) {
+      if (manual || leaving || getShopUpgradeEffects('challenge15Auto', 'unlocked')) {
         if (
           player.coins.gte(Decimal.pow(10, player.challenge15Exponent / c15SM))
         ) {
@@ -3909,7 +3874,7 @@ export const resetCheck = async (
       }
     }
 
-    if ((player.shopUpgrades.instantChallenge2 === 0 && a !== 15) || manual) {
+    if (manual || (a !== 15 && !getShopUpgradeEffects('instantChallenge2', 'unlocked'))) {
       reset('ascensionChallenge', false)
     }
   }
@@ -4133,6 +4098,7 @@ export const updateAll = (): void => {
   if (
     player.toggles[8]
     && player.upgrades[88] === 1
+    && player.upgrades[46] === 1
     && player.prestigePoints.gte(player.acceleratorBoostCost)
   ) {
     boostAccelerator(true)
@@ -4183,7 +4149,7 @@ export const updateAll = (): void => {
   ) {
     c += 10
   }
-  const logDiscount = getRuneEffects('prism').costDivisorLog10
+  const logDiscount = getRuneEffects('prism', 'costDivisorLog10')
   if (
     getLevelMilestone('tier1CrystalAutobuy') === 1
     && player.prestigeShards.gte(
@@ -4338,8 +4304,8 @@ export const updateAll = (): void => {
   // Autobuy tesseract buildings (Mode: AMOUNT)
   if (
     player.researches[190] > 0
-    && player.tesseractAutoBuyerToggle === 1
-    && player.resettoggle4 < 2
+    && player.tesseractAutoBuyerToggle
+    && player.resetToggleModes.ascension === AutoAscensionModes.amount
   ) {
     const ownedBuildings: TesseractBuildings = [null, null, null, null, null]
     for (let i = 1; i <= 5; i++) {
@@ -4501,6 +4467,7 @@ export const updateAll = (): void => {
   if (player.cubeUpgrades[49] > 0) {
     const eloGain = calculateImmortalELOGain()
     player.ants.immortalELO += eloGain
+    awardAchievementGroup('sacMult')
   }
 
   if (
@@ -4511,13 +4478,13 @@ export const updateAll = (): void => {
   ) {
     let ascension = false
     if (
-      player.autoAscendMode === 'c10Completions'
+      player.autoAscendMode === AutoAscensionResetModes.c10Completions
       && player.challengecompletions[10] >= Math.max(1, player.autoAscendThreshold)
     ) {
       ascension = true
     }
     if (
-      player.autoAscendMode === 'realAscensionTime'
+      player.autoAscendMode === AutoAscensionResetModes.realAscensionTime
       && player.ascensionCounterRealReal
         >= Math.max(0.1, player.autoAscendThreshold)
     ) {
@@ -4532,29 +4499,14 @@ export const updateAll = (): void => {
         && player.researches[150] === 1
         && player.autoChallengeRunning
       ) {
-        let nextChallenge = getNextChallenge(
-          player.currentChallenge.ascension + 1,
-          false,
-          11,
-          15
-        )
+        let nextChallenge = getNextAscensionChallenge(player.currentChallenge.ascension)
         if (
-          nextChallenge <= 15
-          && player.currentChallenge.ascension !== nextChallenge
+          player.currentChallenge.ascension !== nextChallenge
         ) {
           void resetCheck('ascensionChallenge', false, true)
+          reset('ascensionChallenge', false)
+          applyChallengeInitialModifiers('ascensionChallenge', nextChallenge)
           player.currentChallenge.ascension = nextChallenge
-          reset('ascensionChallenge', false)
-        } else {
-          nextChallenge = getNextChallenge(
-            player.currentChallenge.ascension + 1,
-            true,
-            11,
-            15
-          )
-          void resetCheck('ascensionChallenge', false, true)
-          player.currentChallenge.ascension = nextChallenge <= 15 ? nextChallenge : 0
-          reset('ascensionChallenge', false)
         }
       } else {
         if (player.currentChallenge.ascension !== 0) {
@@ -4580,10 +4532,8 @@ export const updateAll = (): void => {
   const reductionValue = getReductionValue()
   if (reductionValue !== G.prevReductionValue) {
     G.prevReductionValue = reductionValue
-    const resources = ['Coin', 'Diamonds', 'Mythos'] as const
-
-    for (let res = 0; res < resources.length; ++res) {
-      const resource = resources[res]
+    for (let res = 0; res < buildingResources.length; ++res) {
+      const resource = buildingResources[res]
       for (let ord = 0; ord < 5; ++ord) {
         const num = G.ordinals[ord as ZeroToFour]
         player[`${num}Cost${resource}` as const] = getCost(
@@ -4596,7 +4546,6 @@ export const updateAll = (): void => {
     }
 
     for (let i = 0; i <= 4; i++) {
-      const particleOriginalCost = [1, 1e2, 1e4, 1e8, 1e16]
       const num = G.ordinals[i as ZeroToFour]
       const buyTo = player[`${num}OwnedParticles` as const] + 1
       player[`${num}CostParticles` as const] = new Decimal(
@@ -4606,14 +4555,14 @@ export const updateAll = (): void => {
             (Math.max(0, buyTo - 325000) * Math.max(0, buyTo - 325000 + 1)) / 2
           )
         )
-      ).times(particleOriginalCost[i])
+      ).times(particleOriginalCosts[i])
     }
   }
 
   // Challenge 15 autoupdate
   if (
-    player.shopUpgrades.challenge15Auto > 0
-    && player.currentChallenge.ascension === 15
+    player.currentChallenge.ascension === 15
+    && getShopUpgradeEffects('challenge15Auto', 'unlocked')
   ) {
     const c15SM = challenge15ScoreMultiplier()
     if (player.coins.gte(Decimal.pow(10, player.challenge15Exponent / c15SM))) {
@@ -4657,7 +4606,7 @@ let lastUpdate = 0
 
 export const createTimer = (): void => {
   lastUpdate = performance.now()
-  setInterval(tick, 5)
+  setInterval(tick, 1000 / ticksPerSecond)
 }
 
 const dt = 5
@@ -4681,6 +4630,7 @@ const tick = () => {
   player.tenx == true ? modSpeed *= 10 : modSpeed *= 1
   const now = performance.now()
   let delta = now - lastUpdate
+  // TODO: We need discrete tick tracking, but it's way too inaccurate as a measure of time to do so right now.
   // compute pseudo-average delta cf. https://stackoverflow.com/a/5111475/343834
   deltaMean += (delta - deltaMean) / filterStrength
   let dtEffective: number
@@ -4698,6 +4648,7 @@ const tick = () => {
   }
 }
 
+// eslint-disable-next-line no-shadow
 const tack = (dt: number) => {
   if (!G.timeWarp) {
     // Adds Resources (coins, ants, etc)
@@ -4719,7 +4670,7 @@ const tack = (dt: number) => {
     addTimers('redAmbrosia', dt)
 
     // Triggers automatic rune sacrifice (adds milliseconds to payload timer)
-    if (player.shopUpgrades.offeringAuto > 0 && player.autoSacrificeToggle) {
+    if (player.autoSacrificeToggle && getShopUpgradeEffects('offeringAuto', 'autoRune')) {
       automaticTools('runeSacrifice', dt)
     }
 
@@ -4755,18 +4706,27 @@ const tack = (dt: number) => {
       const maxCount = 1 + Math.floor(CalcECC('ascension', player.challengecompletions[14]))
       while (counter < maxCount) {
         const currIndex = player.autoResearch
-        if (currIndex > 0) {
-          const auto = true
-          const hover = false
-          buyResearch(currIndex, auto, hover)
-        } else {
-          break
+        if (isResearchUnlocked(currIndex)) {
+          if (currIndex > 0) {
+            const auto = true
+            const hover = false
+            buyResearch(currIndex, auto, hover)
+          } else {
+            break
+          }
+          /* Why do we need to do this?
+             If a new research is unlocked in the interim, that is
+             Less expensive than the research we currently autobuy,
+             We want to go back to that one... Also, we don't want to
+             keep iterating over the research list if we can't afford the least
+             expensive one. */
+          if (player.researches[currIndex] < researchData[currIndex].maxLevel) {
+            player.roombaResearchIndex = 0
+            player.autoResearch = 1
+            break
+          }
         }
         updateResearchRoomba()
-        // If not max level, you could not afford the research, so do not run more times
-        if (player.researches[currIndex] < researchData[currIndex].maxLevel) {
-          break
-        }
         counter++
       }
     }
@@ -4777,11 +4737,12 @@ const tack = (dt: number) => {
     automaticTools('addOfferings', dt / 2)
   }
 
-  runChallengeSweep(dt)
+  // Challenge Sweep State Machine
+  tickChallengeSweep(dt)
 
   // Check for automatic resets
-  // Auto Prestige. === 1 indicates amount, === 2 indicates time.
-  if (player.resettoggle1 === 1 || player.resettoggle1 === 0) {
+  // Auto Prestige.
+  if (player.resetToggleModes.prestige === AutoResetModes.amount) {
     if (
       player.toggles[15]
       && getLevelMilestone('autoPrestige') === 1
@@ -4794,7 +4755,7 @@ const tack = (dt: number) => {
       reset('prestige', true)
     }
   }
-  if (player.resettoggle1 === 2) {
+  if (player.resetToggleModes.prestige === AutoResetModes.time) {
     G.autoResetTimers.prestige += dt
     const time = Math.max(0.01, player.prestigeamount)
     if (
@@ -4808,7 +4769,7 @@ const tack = (dt: number) => {
     }
   }
 
-  if (player.resettoggle2 === 1 || player.resettoggle2 === 0) {
+  if (player.resetToggleModes.transcend === AutoResetModes.amount) {
     if (
       player.toggles[21]
       && player.upgrades[89] === 1
@@ -4822,7 +4783,7 @@ const tack = (dt: number) => {
       reset('transcension', true)
     }
   }
-  if (player.resettoggle2 === 2) {
+  if (player.resetToggleModes.transcend === AutoResetModes.time) {
     G.autoResetTimers.transcension += dt
     const time = Math.max(0.01, player.transcendamount)
     if (
@@ -4839,7 +4800,7 @@ const tack = (dt: number) => {
 
   if (player.currentChallenge.ascension !== 12) {
     G.autoResetTimers.reincarnation += dt
-    if (player.resettoggle3 === 2) {
+    if (player.resetToggleModes.reincarnation === AutoResetModes.time) {
       const time = Math.max(0.01, player.reincarnationamount)
       if (
         player.toggles[27]
@@ -4853,7 +4814,7 @@ const tack = (dt: number) => {
         reset('reincarnation', true)
       }
     }
-    if (player.resettoggle3 === 1 || player.resettoggle3 === 0) {
+    if (player.resetToggleModes.reincarnation === AutoResetModes.amount) {
       if (
         player.toggles[27]
         && player.researches[46] > 0.5
@@ -5022,9 +4983,9 @@ export const showExitOffline = () => {
 
 /**
  * Reloads shit.
- * @param reset if this param is passed, offline progression will not be calculated.
+ * @param ignoreOfflineProgress if this param is true, offline progression will not be calculated.
  */
-export const reloadShit = (reset = false) => {
+export const reloadShit = (ignoreOfflineProgress = false) => {
   clearTimers()
 
   // Shows a reset button when page loading seems to stop or cause an error
@@ -5038,15 +4999,15 @@ export const reloadShit = (reset = false) => {
   const saveObject = localStorage.getItem('Synergysave2')
 
   if (saveObject) {
-    const dec = LZString.decompressFromBase64(saveObject)
-    const isLZString = dec !== ''
+    const decompress = LZString.decompressFromBase64(saveObject)
+    const isLZString = decompress !== ''
 
     if (isLZString) {
-      if (!dec) {
+      if (!decompress) {
         return Alert(i18next.t('save.loadFailed'))
       }
 
-      const saveString = btoa(dec)
+      const saveString = btoa(decompress)
 
       if (saveString === null) {
         return Alert(i18next.t('save.loadFailed'))
@@ -5073,7 +5034,7 @@ export const reloadShit = (reset = false) => {
   // Recover Oct Upgrades level from Player Obj
   if (player.octUpgrades !== undefined) {
     for (const [key, value] of Object.entries(player.octUpgrades)) {
-      const k = key as OcteractDataKeys
+      const k = key as OcteractUpgrades
 
       octeractUpgrades[k].level = value.level
       octeractUpgrades[k].freeLevel = value.freeLevel
@@ -5149,10 +5110,10 @@ export const reloadShit = (reset = false) => {
   refundOvercapResearches()
   updateShopLevels()
 
-  if (!reset) {
+  if (!ignoreOfflineProgress) {
     calculateOffline()
   } else {
-    if (!player.singularityChallenges.limitedTime.rewards.preserveQuarks) {
+    if (!getSingularityChallengeEffect('limitedTime', 'preserveQuarks')) {
       player.worlds.reset()
     }
 
@@ -5206,6 +5167,7 @@ export const reloadShit = (reset = false) => {
   updateAllGroupedAchievementProgress()
   updateAllProgressiveAchievementProgress()
   updateChallengeDisplay()
+  updateDisplayC15Rewards()
   clearTimeout(preloadDeleteGame)
 
   // All versions of Chrome and Firefox supported by the game have this API,
@@ -5260,6 +5222,7 @@ window.addEventListener('load', async () => {
   }
 
   const ver = DOMCacheGetOrSet('versionnumber')
+  // eslint-disable-next-line unicorn/consistent-function-scoping
   const addZero = (n: number) => `${n}`.padStart(2, '0')
   if (ver instanceof HTMLElement) {
     const textUpdate = !isNaN(lastUpdated.getTime())
@@ -5305,6 +5268,120 @@ window.addEventListener('load', async () => {
       Decimal: { value: Decimal },
       i18n: { value: i18next }
     })
+  }
+
+  if (platform === 'steam') {
+    const { setRichPresenceDiscord, getDiscordRpcEnabled, setDiscordRpcEnabled } = await import('./steam/discord')
+
+    setRichPresenceDiscord({
+      details: 'Playing Synergism',
+      state: 'gathering quarks...'
+    })
+
+    // Add Discord RPC toggle to settings, after the delete save button
+    const deleteBtn = DOMCacheGetOrSet('deleteGame')
+    const toggleBtn = document.createElement('button')
+    toggleBtn.style.border = '2px solid red'
+    toggleBtn.textContent = 'Discord Rich Presence: OFF'
+
+    getDiscordRpcEnabled().then((enabled) => {
+      toggleBtn.textContent = `Discord Rich Presence: ${enabled ? 'ON' : 'OFF'}`
+      toggleBtn.style.border = `2px solid ${enabled ? 'green' : 'red'}`
+    })
+
+    toggleBtn.addEventListener('click', async () => {
+      const current = await getDiscordRpcEnabled()
+      const next = !current
+      await setDiscordRpcEnabled(next)
+      toggleBtn.textContent = `Discord Rich Presence: ${next ? 'ON' : 'OFF'}`
+      toggleBtn.style.border = `2px solid ${next ? 'green' : 'red'}`
+    })
+
+    deleteBtn.after(toggleBtn)
+
+    // Window size preset dropdown
+    const { setWindowSize, getWindowSize } = await import('./steam/steam')
+
+    const presets = [
+      { label: 'Window Size...', width: 0, height: 0 },
+      { label: '1280 x 720', width: 1280, height: 720 },
+      { label: '1366 x 768', width: 1366, height: 768 },
+      { label: '1600 x 900', width: 1600, height: 900 },
+      { label: '1920 x 1080', width: 1920, height: 1080 },
+      { label: '2560 x 1440', width: 2560, height: 1440 }
+    ]
+
+    const sizeSelect = document.createElement('select')
+    sizeSelect.style.border = '2px solid cyan'
+    sizeSelect.style.margin = '4px'
+
+    for (const preset of presets) {
+      const option = document.createElement('option')
+      option.textContent = preset.label
+      option.value = `${preset.width}x${preset.height}`
+      sizeSelect.appendChild(option)
+    }
+
+    getWindowSize().then((size) => {
+      if (!size) return
+      const match = presets.find((p) => p.width === size.width && p.height === size.height)
+      if (match) sizeSelect.value = `${match.width}x${match.height}`
+    })
+
+    sizeSelect.addEventListener('change', () => {
+      const [w, h] = sizeSelect.value.split('x').map(Number)
+      if (w && h) setWindowSize(w, h)
+    })
+
+    toggleBtn.after(sizeSelect)
+
+    // UI zoom controls
+    const { setZoomFactor, getZoomFactor } = await import('./steam/steam')
+
+    const zoomContainer = document.createElement('div')
+    zoomContainer.style.display = 'inline-flex'
+    zoomContainer.style.flexDirection = 'column'
+    zoomContainer.style.alignItems = 'center'
+    zoomContainer.style.margin = '4px'
+
+    const zoomLabel = document.createElement('span')
+    zoomLabel.style.color = 'white'
+    zoomLabel.style.marginBottom = '4px'
+
+    const updateZoomLabel = (factor: number) => {
+      zoomLabel.textContent = `UI Scale: ${Math.round(factor * 100)}%`
+    }
+
+    const changeZoom = async (delta: number) => {
+      const current = await getZoomFactor()
+      const next = Math.min(3, Math.max(0.5, Math.round((current + delta) * 20) / 20))
+      await setZoomFactor(next)
+      updateZoomLabel(next)
+    }
+
+    const btnRow = document.createElement('div')
+    btnRow.style.display = 'flex'
+    btnRow.style.gap = '4px'
+
+    const zoomDown = document.createElement('button')
+    zoomDown.textContent = '\u2212'
+    zoomDown.style.border = '2px solid cyan'
+    zoomDown.style.width = '32px'
+    zoomDown.style.height = '32px'
+    zoomDown.addEventListener('click', () => changeZoom(-0.05))
+
+    const zoomUp = document.createElement('button')
+    zoomUp.textContent = '+'
+    zoomUp.style.border = '2px solid cyan'
+    zoomUp.style.width = '32px'
+    zoomUp.style.height = '32px'
+    zoomUp.addEventListener('click', () => changeZoom(0.05))
+
+    getZoomFactor().then(updateZoomLabel)
+
+    btnRow.append(zoomDown, zoomUp)
+    zoomContainer.append(zoomLabel, btnRow)
+    sizeSelect.after(zoomContainer)
   }
 }, { once: true })
 

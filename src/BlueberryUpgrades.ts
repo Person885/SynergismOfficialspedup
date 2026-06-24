@@ -31,8 +31,8 @@ type AmbrosiaUpgradeRewards = {
   ambrosiaLuck3: { ambrosiaLuck: number }
   ambrosiaLuck4: { ambrosiaLuckPercentage: number }
   ambrosiaPatreon: { blueberryGeneration: number }
-  ambrosiaObtainium1: { luckMult: number; obtainiumMult: number }
-  ambrosiaOffering1: { luckMult: number; offeringMult: number }
+  ambrosiaObtainium1: { obtainiumMult: number }
+  ambrosiaOffering1: { offeringMult: number }
   ambrosiaHyperflux: { hyperFlux: number }
   ambrosiaBaseOffering1: { offering: number }
   ambrosiaBaseObtainium1: { obtainium: number }
@@ -44,29 +44,43 @@ type AmbrosiaUpgradeRewards = {
   ambrosiaSingReduction2: { singularityReduction: number }
   ambrosiaTalismanBonusRuneLevel: { talismanBonusRuneLevel: number }
   ambrosiaRuneOOMBonus: { runeOOMBonus: number; infiniteAscentOOMBonus: number }
+  ambrosiaBrickOfLead: {
+    barRequirementMult: number
+    additiveLuckMult: number
+    singularitySpeedMult: number
+    globalSpeedMult: number
+    ascensionSpeedMult: number
+  }
+  ambrosiaFreeQuarkUpgrades: { freeQuarkUpgrades: number }
+  ambrosiaFreeLuckUpgrades: { freeLuckUpgrades: number }
+  ambrosiaFreeGenerationUpgrades: { freeGenerationUpgrades: number }
+  ambrosiaFreeRedLuckUpgrades: { freeRedLuckUpgrades: number }
 }
 
 export type AmbrosiaUpgradeNames = keyof AmbrosiaUpgradeRewards
 
-export interface AmbrosiaUpgrade<T extends AmbrosiaUpgradeNames> {
+type AmbrosiaUpgradeUnlockCriterion = 'Exalt1x1' | 'Exalt5x1'
+
+interface AmbrosiaUpgrade<T extends AmbrosiaUpgradeNames, K extends keyof AmbrosiaUpgradeRewards[T]> {
   name: () => string
   description: () => string
   level: number
   maxLevel: number
   costPerLevel: number
   costFormula: (level: number, baseCost: number) => number
-  effects: (n: number) => AmbrosiaUpgradeRewards[T]
-  effectsDescription: (n: number) => string
+  effects: (n: number, key: K) => AmbrosiaUpgradeRewards[T][K]
+  effectsDescription: () => string
   extraLevelCalc: () => number
   ambrosiaInvested: number
   blueberriesInvested: number
   blueberryCost: number
   prerequisites: BlueberryOpt
   ignoreEXALT: boolean
+  unlockCriterion: AmbrosiaUpgradeUnlockCriterion
 }
 
 export const ambrosiaUpgrades: {
-  [K in AmbrosiaUpgradeNames]: AmbrosiaUpgrade<K>
+  [K in AmbrosiaUpgradeNames]: AmbrosiaUpgrade<K, keyof AmbrosiaUpgradeRewards[K]>
 } = {
   ambrosiaTutorial: {
     level: 0,
@@ -80,24 +94,25 @@ export const ambrosiaUpgrades: {
     costFormula: (level: number, baseCost: number): number => {
       return baseCost * (Math.pow(level + 1, 2) - Math.pow(level, 2))
     },
-    effects: (n: number) => {
-      const cubeAmount = 1 + 0.05 * n
-      const quarkAmount = 1 + 0.01 * n
-      return {
-        quarks: quarkAmount,
-        cubes: cubeAmount
+    effects: (n, key) => {
+      if (key === 'cubes') {
+        return 1 + 0.05 * n
+      } else {
+        return 1 + 0.01 * n // quarks
       }
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const cubes = getAmbrosiaUpgradeEffects('ambrosiaTutorial', 'cubes')
+      const quarks = getAmbrosiaUpgradeEffects('ambrosiaTutorial', 'quarks')
       return i18next.t('ambrosia.data.ambrosiaTutorial.effect', {
-        cubeAmount: format(100 * (vals.cubes - 1), 0, true),
-        quarkAmount: format(100 * (vals.quarks - 1), 0, true)
+        cubeAmount: format(100 * (cubes - 1), 0, true),
+        quarkAmount: format(100 * (quarks - 1), 0, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeTutorialLevels').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeTutorialLevels', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaTutorial.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaTutorial.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaTutorial.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaQuarks1: {
     level: 0,
@@ -114,20 +129,18 @@ export const ambrosiaUpgrades: {
       return baseCost * (Math.pow(level + 1, 3) - Math.pow(level, 3))
     },
     effects: (n: number) => {
-      const quarkAmount = 1 + 0.01 * n
-      return {
-        quarks: quarkAmount
-      }
+      return 1 + 0.01 * n // quarks
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const quarks = getAmbrosiaUpgradeEffects('ambrosiaQuarks1', 'quarks')
       return i18next.t('ambrosia.data.ambrosiaQuarks1.effect', {
-        amount: format(100 * (vals.quarks - 1), 0, true)
+        amount: format(100 * (quarks - 1), 0, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow2').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow2', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaQuarks1.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaQuarks1.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaQuarks1.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaCubes1: {
     level: 0,
@@ -144,20 +157,18 @@ export const ambrosiaUpgrades: {
       return baseCost * (Math.pow(level + 1, 3) - Math.pow(level, 3))
     },
     effects: (n: number) => {
-      const cubeAmount = (1 + 0.05 * n) * Math.pow(1.1, Math.floor(n / 5))
-      return {
-        cubes: cubeAmount
-      }
+      return (1 + 0.05 * n) * Math.pow(1.1, Math.floor(n / 5)) // cubes
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const cubes = getAmbrosiaUpgradeEffects('ambrosiaCubes1', 'cubes')
       return i18next.t('ambrosia.data.ambrosiaCubes1.effect', {
-        amount: format(100 * (vals.cubes - 1), 2, true)
+        amount: format(100 * (cubes - 1), 2, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow2').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow2', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaCubes1.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaCubes1.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaCubes1.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaLuck1: {
     level: 0,
@@ -174,20 +185,18 @@ export const ambrosiaUpgrades: {
       return baseCost * (Math.pow(level + 1, 3) - Math.pow(level, 3))
     },
     effects: (n: number) => {
-      const val = 2 * n + 12 * Math.floor(n / 10)
-      return {
-        ambrosiaLuck: val
-      }
+      return 2 * n + 12 * Math.floor(n / 10) // ambrosiaLuck
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const ambrosiaLuck = getAmbrosiaUpgradeEffects('ambrosiaLuck1', 'ambrosiaLuck')
       return i18next.t('ambrosia.data.ambrosiaLuck1.effect', {
-        amount: format(vals.ambrosiaLuck)
+        amount: format(ambrosiaLuck)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow2').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow2', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaLuck1.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaLuck1.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaLuck1.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaQuarkCube1: {
     level: 0,
@@ -206,22 +215,20 @@ export const ambrosiaUpgrades: {
     },
     effects: (n: number) => {
       const baseVal = 0.001 * n
-      const val = 1
+      return 1
         + baseVal
-          * Math.floor(Math.pow(Math.log10(Number(player.worlds) + 1) + 1, 2))
-      return {
-        cubes: val
-      }
+          * Math.floor(Math.pow(Math.log10(Number(player.worlds) + 1) + 1, 2)) // cubes
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const cubes = getAmbrosiaUpgradeEffects('ambrosiaQuarkCube1', 'cubes')
       return i18next.t('ambrosia.data.ambrosiaQuarkCube1.effect', {
-        amount: format(100 * (vals.cubes - 1), 2, true)
+        amount: format(100 * (cubes - 1), 2, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow3').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow3', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaQuarkCube1.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaQuarkCube1.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaQuarkCube1.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaLuckCube1: {
     level: 0,
@@ -240,20 +247,18 @@ export const ambrosiaUpgrades: {
     },
     effects: (n: number) => {
       const baseVal = 0.0005 * n
-      const val = 1 + baseVal * calculateAmbrosiaLuck()
-      return {
-        cubes: val
-      }
+      return 1 + baseVal * calculateAmbrosiaLuck() // cubes
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const cubes = getAmbrosiaUpgradeEffects('ambrosiaLuckCube1', 'cubes')
       return i18next.t('ambrosia.data.ambrosiaLuckCube1.effect', {
-        amount: format(100 * (vals.cubes - 1), 2, true)
+        amount: format(100 * (cubes - 1), 2, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow3').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow3', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaLuckCube1.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaLuckCube1.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaLuckCube1.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaCubeQuark1: {
     level: 0,
@@ -272,7 +277,7 @@ export const ambrosiaUpgrades: {
     },
     effects: (n: number) => {
       const baseVal = 0.0001 * n
-      const val = 1
+      return 1
         + baseVal
           * (Math.floor(Math.log10(Number(player.wowCubes) + 1))
             + Math.floor(Math.log10(Number(player.wowTesseracts) + 1))
@@ -280,20 +285,18 @@ export const ambrosiaUpgrades: {
             + Math.floor(Math.log10(Number(player.wowPlatonicCubes) + 1))
             + Math.floor(Math.log10(player.wowAbyssals + 1))
             + Math.floor(Math.log10(player.wowOcteracts + 1))
-            + 6)
-      return {
-        quarks: val
-      }
+            + 6) // quarks
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const quarks = getAmbrosiaUpgradeEffects('ambrosiaCubeQuark1', 'quarks')
       return i18next.t('ambrosia.data.ambrosiaCubeQuark1.effect', {
-        amount: format(100 * (vals.quarks - 1), 2, true)
+        amount: format(100 * (quarks - 1), 2, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow3').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow3', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaCubeQuark1.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaCubeQuark1.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaCubeQuark1.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaLuckQuark1: {
     level: 0,
@@ -317,20 +320,18 @@ export const ambrosiaUpgrades: {
         luck,
         Math.pow(1000, 0.5) * Math.pow(luck, 0.5)
       )
-      const val = 1 + baseVal * effectiveLuck
-      return {
-        quarks: val
-      }
+      return 1 + baseVal * effectiveLuck // quarks
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const quarks = getAmbrosiaUpgradeEffects('ambrosiaLuckQuark1', 'quarks')
       return i18next.t('ambrosia.data.ambrosiaLuckQuark1.effect', {
-        amount: format(100 * (vals.quarks - 1), 2, true)
+        amount: format(100 * (quarks - 1), 2, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow3').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow3', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaLuckQuark1.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaLuckQuark1.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaLuckQuark1.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaCubeLuck1: {
     level: 0,
@@ -349,27 +350,25 @@ export const ambrosiaUpgrades: {
     },
     effects: (n: number) => {
       const baseVal = 0.02 * n
-      const val = baseVal
+      return baseVal
         * (Math.floor(Math.log10(Number(player.wowCubes) + 1))
           + Math.floor(Math.log10(Number(player.wowTesseracts) + 1))
           + Math.floor(Math.log10(Number(player.wowHypercubes) + 1))
           + Math.floor(Math.log10(Number(player.wowPlatonicCubes) + 1))
           + Math.floor(Math.log10(player.wowAbyssals + 1))
           + Math.floor(Math.log10(player.wowOcteracts + 1))
-          + 6)
-      return {
-        ambrosiaLuck: val
-      }
+          + 6) // ambrosiaLuck
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const ambrosiaLuck = getAmbrosiaUpgradeEffects('ambrosiaCubeLuck1', 'ambrosiaLuck')
       return i18next.t('ambrosia.data.ambrosiaCubeLuck1.effect', {
-        amount: format(vals.ambrosiaLuck, 2, true)
+        amount: format(ambrosiaLuck, 2, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow3').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow3', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaCubeLuck1.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaCubeLuck1.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaCubeLuck1.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaQuarkLuck1: {
     level: 0,
@@ -388,20 +387,18 @@ export const ambrosiaUpgrades: {
     },
     effects: (n: number) => {
       const baseVal = 0.02 * n
-      const val = baseVal * Math.floor(Math.pow(Math.log10(Number(player.worlds) + 1) + 1, 2))
-      return {
-        ambrosiaLuck: val
-      }
+      return baseVal * Math.floor(Math.pow(Math.log10(Number(player.worlds) + 1) + 1, 2)) // ambrosiaLuck
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const ambrosiaLuck = getAmbrosiaUpgradeEffects('ambrosiaQuarkLuck1', 'ambrosiaLuck')
       return i18next.t('ambrosia.data.ambrosiaQuarkLuck1.effect', {
-        amount: format(vals.ambrosiaLuck, 2, true)
+        amount: format(ambrosiaLuck, 2, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow3').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow3', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaQuarkLuck1.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaQuarkLuck1.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaQuarkLuck1.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaQuarks2: {
     level: 0,
@@ -418,24 +415,22 @@ export const ambrosiaUpgrades: {
       return baseCost * (Math.pow(level + 1, 2) - Math.pow(level, 2))
     },
     effects: (n: number) => {
-      const quarkAmount = 1
+      return 1
         + (0.01
             + Math.floor(getAmbrosiaUpgradeEffectiveLevels('ambrosiaQuarks1') / 10)
               / 1000)
-          * n
-      return {
-        quarks: quarkAmount
-      }
+          * n // quarks
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const quarks = getAmbrosiaUpgradeEffects('ambrosiaQuarks2', 'quarks')
       return i18next.t('ambrosia.data.ambrosiaQuarks2.effect', {
-        amount: format(100 * (vals.quarks - 1), 0, true)
+        amount: format(100 * (quarks - 1), 0, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow4').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow4', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaQuarks2.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaQuarks2.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaQuarks2.description'),
+    unlockCriterion: 'Exalt5x1'
   },
   ambrosiaCubes2: {
     level: 0,
@@ -452,26 +447,24 @@ export const ambrosiaUpgrades: {
       return baseCost * (Math.pow(level + 1, 2) - Math.pow(level, 2))
     },
     effects: (n: number) => {
-      const cubeAmount = (1
+      return (1
         + (0.1
             + 10
               * (Math.floor(getAmbrosiaUpgradeEffectiveLevels('ambrosiaCubes1') / 10)
                 / 1000))
           * n)
-        * Math.pow(1.15, Math.floor(n / 5))
-      return {
-        cubes: cubeAmount
-      }
+        * Math.pow(1.15, Math.floor(n / 5)) // cubes
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const cubes = getAmbrosiaUpgradeEffects('ambrosiaCubes2', 'cubes')
       return i18next.t('ambrosia.data.ambrosiaCubes2.effect', {
-        amount: format(100 * (vals.cubes - 1), 2, true)
+        amount: format(100 * (cubes - 1), 2, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow4').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow4', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaCubes2.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaCubes2.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaCubes2.description'),
+    unlockCriterion: 'Exalt5x1'
   },
   ambrosiaLuck2: {
     level: 0,
@@ -488,23 +481,21 @@ export const ambrosiaUpgrades: {
       return baseCost * (Math.pow(level + 1, 2) - Math.pow(level, 2))
     },
     effects: (n: number) => {
-      const val = (3
+      return (3
             + 0.3 * Math.floor(getAmbrosiaUpgradeEffectiveLevels('ambrosiaLuck1') / 10))
           * n
-        + 40 * Math.floor(n / 10)
-      return {
-        ambrosiaLuck: val
-      }
+        + 40 * Math.floor(n / 10) // ambrosiaLuck
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const ambrosiaLuck = getAmbrosiaUpgradeEffects('ambrosiaLuck2', 'ambrosiaLuck')
       return i18next.t('ambrosia.data.ambrosiaLuck2.effect', {
-        amount: format(vals.ambrosiaLuck, 1, true)
+        amount: format(ambrosiaLuck, 1, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow4').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow4', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaLuck2.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaLuck2.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaLuck2.description'),
+    unlockCriterion: 'Exalt5x1'
   },
   ambrosiaQuarks3: {
     level: 0,
@@ -524,20 +515,18 @@ export const ambrosiaUpgrades: {
     effects: (n: number) => {
       const quark2Mult = 1 + getAmbrosiaUpgradeEffectiveLevels('ambrosiaQuarks2') / 100
       const quark3Base = 0.05 * n
-      const quarkAmount = 1 + quark3Base * quark2Mult
-      return {
-        quarks: quarkAmount
-      }
+      return 1 + quark3Base * quark2Mult // quarks
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const quarks = getAmbrosiaUpgradeEffects('ambrosiaQuarks3', 'quarks')
       return i18next.t('ambrosia.data.ambrosiaQuarks3.effect', {
-        amount: format(100 * (vals.quarks - 1), 0, true)
+        amount: format(100 * (quarks - 1), 0, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow5').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow5', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaQuarks3.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaQuarks3.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaQuarks3.description'),
+    unlockCriterion: 'Exalt5x1'
   },
   ambrosiaCubes3: {
     level: 0,
@@ -558,20 +547,18 @@ export const ambrosiaUpgrades: {
       const cube2Multi = 1 + 3 * getAmbrosiaUpgradeEffectiveLevels('ambrosiaCubes2') / 100
       const cube3Base = 0.2 * n
       const cube3Exponential = Math.pow(1.2, Math.floor(n / 5))
-      const cubeAmount = (1 + cube3Base * cube2Multi) * cube3Exponential
-      return {
-        cubes: cubeAmount
-      }
+      return (1 + cube3Base * cube2Multi) * cube3Exponential // cubes
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const cubes = getAmbrosiaUpgradeEffects('ambrosiaCubes3', 'cubes')
       return i18next.t('ambrosia.data.ambrosiaCubes3.effect', {
-        amount: format(100 * (vals.cubes - 1), 2, true)
+        amount: format(100 * (cubes - 1), 2, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow5').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow5', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaCubes3.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaCubes3.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaCubes3.description'),
+    unlockCriterion: 'Exalt5x1'
   },
   ambrosiaLuck3: {
     level: 0,
@@ -585,24 +572,22 @@ export const ambrosiaUpgrades: {
       ambrosiaLuck1: 90,
       ambrosiaLuck2: 50
     },
-    costFormula: (level: number, baseCost: number): number => {
-      return baseCost + 0 * level // Level has no effect
+    costFormula: (_level: number, baseCost: number): number => {
+      return baseCost // Level has no effect
     },
     effects: (n: number) => {
-      const perLevel = calculateBlueberryInventory()
-      return {
-        ambrosiaLuck: perLevel * n
-      }
+      return calculateBlueberryInventory() * n // ambrosiaLuck
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const ambrosiaLuck = getAmbrosiaUpgradeEffects('ambrosiaLuck3', 'ambrosiaLuck')
       return i18next.t('ambrosia.data.ambrosiaLuck3.effect', {
-        amount: format(vals.ambrosiaLuck, 0, true)
+        amount: format(ambrosiaLuck, 0, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow5').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow5', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaLuck3.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaLuck3.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaLuck3.description'),
+    unlockCriterion: 'Exalt5x1'
   },
   ambrosiaLuck4: {
     level: 0,
@@ -619,19 +604,18 @@ export const ambrosiaUpgrades: {
     effects: (n: number) => {
       const digits = Math.ceil(Math.log10(player.lifetimeRedAmbrosia + 1))
         + Math.ceil(Math.log10(player.lifetimeAmbrosia + 1))
-      return {
-        ambrosiaLuckPercentage: 1 / 10000 * digits * n
-      }
+      return digits * n / 10000 // ambrosiaLuckPercentage
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const ambrosiaLuckPercentage = getAmbrosiaUpgradeEffects('ambrosiaLuck4', 'ambrosiaLuckPercentage')
       return i18next.t('ambrosia.data.ambrosiaLuck4.effect', {
-        amount: formatAsPercentIncrease(1 + vals.ambrosiaLuckPercentage, 2)
+        amount: formatAsPercentIncrease(1 + ambrosiaLuckPercentage, 2)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow5').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow5', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaLuck4.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaLuck4.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaLuck4.description'),
+    unlockCriterion: 'Exalt5x1'
   },
   ambrosiaPatreon: {
     level: 0,
@@ -646,20 +630,18 @@ export const ambrosiaUpgrades: {
       return baseCost * (Math.pow(level + 1, 2) - Math.pow(level, 2))
     },
     effects: (n: number) => {
-      const val = 1 + (n * getQuarkBonus()) / 100
-      return {
-        blueberryGeneration: val
-      }
+      return 1 + (n * getQuarkBonus()) / 100 // blueberryGeneration
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const blueberryGeneration = getAmbrosiaUpgradeEffects('ambrosiaPatreon', 'blueberryGeneration')
       return i18next.t('ambrosia.data.ambrosiaPatreon.effect', {
-        amount: format(100 * (vals.blueberryGeneration - 1), 0, true)
+        amount: format(100 * (blueberryGeneration - 1), 0, true)
       })
     },
     extraLevelCalc: () => 0,
     name: () => i18next.t('ambrosia.data.ambrosiaPatreon.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaPatreon.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaPatreon.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaObtainium1: {
     level: 0,
@@ -673,22 +655,20 @@ export const ambrosiaUpgrades: {
     costFormula: (level: number, baseCost: number): number => {
       return baseCost * Math.pow(25, level)
     },
-    effects: (n: number) => {
+    effects: (n) => {
       const luck = calculateAmbrosiaLuck()
-      return {
-        luckMult: n,
-        obtainiumMult: n * luck
-      }
+      return 1 + n * luck / 1000 // obtainiumMult
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const obtainiumMult = getAmbrosiaUpgradeEffects('ambrosiaObtainium1', 'obtainiumMult')
       return i18next.t('ambrosia.data.ambrosiaObtainium1.effect', {
-        amount: format(vals.obtainiumMult / 10, 1, true)
+        amount: format(obtainiumMult / 10, 1, true)
       })
     },
     extraLevelCalc: () => 0,
     name: () => i18next.t('ambrosia.data.ambrosiaObtainium1.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaObtainium1.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaObtainium1.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaOffering1: {
     level: 0,
@@ -704,20 +684,18 @@ export const ambrosiaUpgrades: {
     },
     effects: (n: number) => {
       const luck = calculateAmbrosiaLuck()
-      return {
-        luckMult: n,
-        offeringMult: n * luck
-      }
+      return 1 + n * luck / 1000 // offeringMult
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const offeringMult = getAmbrosiaUpgradeEffects('ambrosiaOffering1', 'offeringMult')
       return i18next.t('ambrosia.data.ambrosiaOffering1.effect', {
-        amount: format(vals.offeringMult / 10, 1, true)
+        amount: format(offeringMult / 10, 1, true)
       })
     },
     extraLevelCalc: () => 0,
     name: () => i18next.t('ambrosia.data.ambrosiaOffering1.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaOffering1.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaOffering1.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaHyperflux: {
     level: 0,
@@ -732,23 +710,21 @@ export const ambrosiaUpgrades: {
       return (baseCost + 33333 * Math.min(4, level)) * Math.max(1, Math.pow(3, level - 4))
     },
     effects: (n: number) => {
-      const fourByFourBase = n
-      return {
-        hyperFlux: Math.pow(
-          1 + (1 / 100) * fourByFourBase,
-          player.platonicUpgrades[19]
-        )
-      }
+      return Math.pow(
+        1 + n / 100,
+        player.platonicUpgrades[19]
+      ) // hyperflux
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const hyperflux = getAmbrosiaUpgradeEffects('ambrosiaHyperflux', 'hyperFlux')
       return i18next.t('ambrosia.data.ambrosiaHyperflux.effect', {
-        amount: format(100 * (vals.hyperFlux - 1))
+        amount: format(100 * (hyperflux - 1))
       })
     },
     extraLevelCalc: () => 0,
     name: () => i18next.t('ambrosia.data.ambrosiaHyperflux.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaHyperflux.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaHyperflux.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaBaseOffering1: {
     level: 0,
@@ -763,19 +739,18 @@ export const ambrosiaUpgrades: {
       return baseCost * (Math.pow(level + 1, 3) - Math.pow(level, 3))
     },
     effects: (n: number) => {
-      return {
-        offering: n
-      }
+      return n // offering
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const offering = getAmbrosiaUpgradeEffects('ambrosiaBaseOffering1', 'offering')
       return i18next.t('ambrosia.data.ambrosiaBaseOffering1.effect', {
-        amount: format(vals.offering, 0, true)
+        amount: format(offering, 0, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow2').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow2', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaBaseOffering1.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaBaseOffering1.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaBaseOffering1.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaBaseObtainium1: {
     level: 0,
@@ -790,20 +765,18 @@ export const ambrosiaUpgrades: {
       return baseCost * (Math.pow(level + 1, 3) - Math.pow(level, 3))
     },
     effects: (n: number) => {
-      const val = n
-      return {
-        obtainium: val
-      }
+      return n // obtainium
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const obtainium = getAmbrosiaUpgradeEffects('ambrosiaBaseObtainium1', 'obtainium')
       return i18next.t('ambrosia.data.ambrosiaBaseObtainium1.effect', {
-        amount: format(vals.obtainium, 0, true)
+        amount: format(obtainium, 0, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow2').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow2', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaBaseObtainium1.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaBaseObtainium1.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaBaseObtainium1.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaBaseOffering2: {
     level: 0,
@@ -821,20 +794,18 @@ export const ambrosiaUpgrades: {
       return baseCost * (Math.pow(level + 1, 3) - Math.pow(level, 3))
     },
     effects: (n: number) => {
-      const val = n
-      return {
-        offering: val
-      }
+      return n // offering
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const offering = getAmbrosiaUpgradeEffects('ambrosiaBaseOffering2', 'offering')
       return i18next.t('ambrosia.data.ambrosiaBaseOffering2.effect', {
-        amount: format(vals.offering, 0, true)
+        amount: format(offering, 0, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow4').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow4', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaBaseOffering2.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaBaseOffering2.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaBaseOffering2.description'),
+    unlockCriterion: 'Exalt5x1'
   },
   ambrosiaBaseObtainium2: {
     level: 0,
@@ -852,20 +823,18 @@ export const ambrosiaUpgrades: {
       return baseCost * (Math.pow(level + 1, 3) - Math.pow(level, 3))
     },
     effects: (n: number) => {
-      const val = n
-      return {
-        obtainium: val
-      }
+      return n // obtainium
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const obtainium = getAmbrosiaUpgradeEffects('ambrosiaBaseObtainium2', 'obtainium')
       return i18next.t('ambrosia.data.ambrosiaBaseObtainium2.effect', {
-        amount: format(vals.obtainium, 0, true)
+        amount: format(obtainium, 0, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow4').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow4', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaBaseObtainium2.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaBaseObtainium2.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaBaseObtainium2.description'),
+    unlockCriterion: 'Exalt5x1'
   },
   ambrosiaSingReduction1: {
     level: 0,
@@ -882,20 +851,22 @@ export const ambrosiaUpgrades: {
       return baseCost * Math.pow(99, level)
     },
     effects: (n: number) => {
-      const val = (player.insideSingularityChallenge) ? 0 : n
-      return {
-        singularityReduction: val
+      if (player.insideSingularityChallenge) {
+        return 0
+      } else {
+        return n // singularityReduction
       }
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const singularityReduction = getAmbrosiaUpgradeEffects('ambrosiaSingReduction1', 'singularityReduction')
       return i18next.t('ambrosia.data.ambrosiaSingReduction1.effect', {
-        amount: format(vals.singularityReduction, 0, true)
+        amount: format(singularityReduction, 0, true)
       })
     },
     extraLevelCalc: () => 0,
     name: () => i18next.t('ambrosia.data.ambrosiaSingReduction1.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaSingReduction1.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaSingReduction1.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaInfiniteShopUpgrades1: {
     level: 0,
@@ -910,24 +881,22 @@ export const ambrosiaUpgrades: {
       ambrosiaBaseOffering1: 20,
       ambrosiaBaseObtainium1: 10
     },
-    costFormula: (level: number, baseCost: number): number => {
-      return baseCost + 0 * level
+    costFormula: (_level: number, baseCost: number): number => {
+      return baseCost
     },
     effects: (n: number) => {
-      const val = n
-      return {
-        freeLevels: val
-      }
+      return n // freeLevels
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const freeLevels = getAmbrosiaUpgradeEffects('ambrosiaInfiniteShopUpgrades1', 'freeLevels')
       return i18next.t('ambrosia.data.ambrosiaInfiniteShopUpgrades1.effect', {
-        amount: format(vals.freeLevels, 0, true)
+        amount: format(freeLevels, 0, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow4').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow4', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaInfiniteShopUpgrades1.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaInfiniteShopUpgrades1.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaInfiniteShopUpgrades1.description'),
+    unlockCriterion: 'Exalt5x1'
   },
   ambrosiaInfiniteShopUpgrades2: {
     level: 0,
@@ -943,24 +912,22 @@ export const ambrosiaUpgrades: {
       ambrosiaBaseOffering2: 20,
       ambrosiaBaseObtainium2: 10
     },
-    costFormula: (level: number, baseCost: number): number => {
-      return baseCost + 0 * level
+    costFormula: (_level: number, baseCost: number): number => {
+      return baseCost
     },
     effects: (n: number) => {
-      const val = n
-      return {
-        freeLevels: val
-      }
+      return n // freeLevels
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const freeLevels = getAmbrosiaUpgradeEffects('ambrosiaInfiniteShopUpgrades2', 'freeLevels')
       return i18next.t('ambrosia.data.ambrosiaInfiniteShopUpgrades2.effect', {
-        amount: format(vals.freeLevels, 0, true)
+        amount: format(freeLevels, 0, true)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow5').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow5', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaInfiniteShopUpgrades2.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaInfiniteShopUpgrades2.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaInfiniteShopUpgrades2.description'),
+    unlockCriterion: 'Exalt5x1'
   },
   ambrosiaSingReduction2: {
     level: 0,
@@ -975,20 +942,22 @@ export const ambrosiaUpgrades: {
       return baseCost * Math.pow(3, level)
     },
     effects: (n: number) => {
-      const val = (player.insideSingularityChallenge) ? n : 0
-      return {
-        singularityReduction: val
-      }
+      if (player.insideSingularityChallenge) {
+        return n
+      } else {
+        return 0
+      } // singularityReduction
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const singularityReduction = getAmbrosiaUpgradeEffects('ambrosiaSingReduction2', 'singularityReduction')
       return i18next.t('ambrosia.data.ambrosiaSingReduction2.effect', {
-        amount: format(vals.singularityReduction, 0, true)
+        amount: format(singularityReduction, 0, true)
       })
     },
     extraLevelCalc: () => 0,
     name: () => i18next.t('ambrosia.data.ambrosiaSingReduction2.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaSingReduction2.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaSingReduction2.description'),
+    unlockCriterion: 'Exalt5x1'
   },
   ambrosiaTalismanBonusRuneLevel: {
     level: 0,
@@ -1003,20 +972,21 @@ export const ambrosiaUpgrades: {
       return baseCost * (Math.pow(level + 1, 2) - Math.pow(level, 2))
     },
     effects: (n: number) => {
-      const val = n / 200
-      return {
-        talismanBonusRuneLevel: val
-      }
+      return n / 200 // talismanBonusRuneLevel
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const talismanBonusRuneLevel = getAmbrosiaUpgradeEffects(
+        'ambrosiaTalismanBonusRuneLevel',
+        'talismanBonusRuneLevel'
+      )
       return i18next.t('ambrosia.data.ambrosiaTalismanBonusRuneLevel.effect', {
-        amount: formatAsPercentIncrease(1 + vals.talismanBonusRuneLevel, 2)
+        amount: formatAsPercentIncrease(1 + talismanBonusRuneLevel, 2)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow2').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow2', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaTalismanBonusRuneLevel.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaTalismanBonusRuneLevel.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaTalismanBonusRuneLevel.description'),
+    unlockCriterion: 'Exalt1x1'
   },
   ambrosiaRuneOOMBonus: {
     level: 0,
@@ -1030,28 +1000,169 @@ export const ambrosiaUpgrades: {
     costFormula: (level: number, baseCost: number): number => {
       return Math.ceil(baseCost * (Math.pow(level + 1, 1.5) - Math.pow(level, 1.5)))
     },
-    effects: (n: number) => {
-      const val = n
-      const val2 = n / 1000
-      return {
-        runeOOMBonus: val,
-        infiniteAscentOOMBonus: val2
+    effects: (n, key) => {
+      if (key === 'runeOOMBonus') {
+        return n
+      } else {
+        return n / 1000 // infiniteAscentOOMBonus
       }
     },
-    effectsDescription: function(n: number) {
-      const vals = this.effects(n)
+    effectsDescription: function() {
+      const runeOOMBonus = getAmbrosiaUpgradeEffects('ambrosiaRuneOOMBonus', 'runeOOMBonus')
+      const infiniteAscentOOMBonus = getAmbrosiaUpgradeEffects('ambrosiaRuneOOMBonus', 'infiniteAscentOOMBonus')
       return i18next.t('ambrosia.data.ambrosiaRuneOOMBonus.effect', {
-        amount: format(vals.runeOOMBonus, 0, false),
-        amount2: format(vals.infiniteAscentOOMBonus, 3, false)
+        amount: format(runeOOMBonus, 0, false),
+        amount2: format(infiniteAscentOOMBonus, 3, false)
       })
     },
-    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow4').freeLevels,
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow4', 'freeLevels'),
     name: () => i18next.t('ambrosia.data.ambrosiaRuneOOMBonus.name'),
-    description: () => i18next.t('ambrosia.data.ambrosiaRuneOOMBonus.description')
+    description: () => i18next.t('ambrosia.data.ambrosiaRuneOOMBonus.description'),
+    unlockCriterion: 'Exalt5x1'
+  },
+  ambrosiaBrickOfLead: {
+    level: 0,
+    ambrosiaInvested: 0,
+    blueberriesInvested: 0,
+    maxLevel: 25,
+    costPerLevel: 10,
+    blueberryCost: 4,
+    ignoreEXALT: false,
+    prerequisites: {},
+    costFormula: (level: number, baseCost: number): number => {
+      return baseCost * (Math.pow(level + 1, 3) - Math.pow(level, 3))
+    },
+    effects: (n, key) => {
+      if (key === 'barRequirementMult') {
+        return 1 / (1 - n / 50)
+      } else if (key === 'additiveLuckMult') {
+        return n / 50
+      } else {
+        return 1 - n / 100 // singularitySpeedMult, globalSpeedMult, ascensionSpeedMult
+      }
+    },
+    effectsDescription: function() {
+      const barRequirementMult = getAmbrosiaUpgradeEffects('ambrosiaBrickOfLead', 'barRequirementMult')
+      const luckMult = getAmbrosiaUpgradeEffects('ambrosiaBrickOfLead', 'additiveLuckMult')
+      const singularitySpeedMult = getAmbrosiaUpgradeEffects('ambrosiaBrickOfLead', 'singularitySpeedMult')
+      return i18next.t('ambrosia.data.ambrosiaBrickOfLead.effect', {
+        blueberryGen: format(barRequirementMult, 2, true),
+        luckMult: formatAsPercentIncrease(1 + luckMult, 0),
+        singularitySpeed: format(singularitySpeedMult, 2, true)
+      })
+    },
+    extraLevelCalc: () => 0,
+    name: () => i18next.t('ambrosia.data.ambrosiaBrickOfLead.name'),
+    description: () => i18next.t('ambrosia.data.ambrosiaBrickOfLead.description'),
+    unlockCriterion: 'Exalt1x1'
+  },
+  ambrosiaFreeLuckUpgrades: {
+    level: 0,
+    ambrosiaInvested: 0,
+    blueberriesInvested: 0,
+    maxLevel: 25,
+    costPerLevel: 5000,
+    blueberryCost: 1,
+    ignoreEXALT: false,
+    prerequisites: {},
+    costFormula: (level: number, baseCost: number): number => {
+      return baseCost * (Math.pow(level + 1, 2) - Math.pow(level, 2))
+    },
+    effects: (n: number) => {
+      return n // freeLuckUpgrades
+    },
+    effectsDescription: function() {
+      const levels = getAmbrosiaUpgradeEffects('ambrosiaFreeLuckUpgrades', 'freeLuckUpgrades')
+      return i18next.t('ambrosia.data.ambrosiaFreeLuckUpgrades.effect', {
+        amount: format(levels, 0, true)
+      })
+    },
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow2', 'freeLevels'),
+    name: () => i18next.t('ambrosia.data.ambrosiaFreeLuckUpgrades.name'),
+    description: () => i18next.t('ambrosia.data.ambrosiaFreeLuckUpgrades.description'),
+    unlockCriterion: 'Exalt1x1'
+  },
+  ambrosiaFreeGenerationUpgrades: {
+    level: 0,
+    ambrosiaInvested: 0,
+    blueberriesInvested: 0,
+    maxLevel: 3,
+    costPerLevel: 5000,
+    blueberryCost: 1,
+    ignoreEXALT: false,
+    prerequisites: {},
+    costFormula: (level: number, baseCost: number): number => {
+      return baseCost * (Math.pow(10, level + 1) - Math.pow(10, level))
+    },
+    effects: (n: number) => {
+      return n // freeGenerationUpgrades
+    },
+    effectsDescription: function() {
+      const levels = getAmbrosiaUpgradeEffects('ambrosiaFreeGenerationUpgrades', 'freeGenerationUpgrades')
+      return i18next.t('ambrosia.data.ambrosiaFreeGenerationUpgrades.effect', {
+        amount: format(levels, 0, true)
+      })
+    },
+    extraLevelCalc: () => 0, // INTENDED
+    name: () => i18next.t('ambrosia.data.ambrosiaFreeGenerationUpgrades.name'),
+    description: () => i18next.t('ambrosia.data.ambrosiaFreeGenerationUpgrades.description'),
+    unlockCriterion: 'Exalt1x1'
+  },
+  ambrosiaFreeRedLuckUpgrades: {
+    level: 0,
+    ambrosiaInvested: 0,
+    blueberriesInvested: 0,
+    maxLevel: 40,
+    costPerLevel: 10000,
+    blueberryCost: 2,
+    ignoreEXALT: false,
+    prerequisites: {
+      ambrosiaFreeLuckUpgrades: 10
+    },
+    costFormula: (level: number, baseCost: number): number => {
+      return baseCost * (Math.pow(level + 1, 2) - Math.pow(level, 2))
+    },
+    effects: (n: number) => {
+      return n // freeRedLuckUpgrades
+    },
+    effectsDescription: function() {
+      const levels = getAmbrosiaUpgradeEffects('ambrosiaFreeRedLuckUpgrades', 'freeRedLuckUpgrades')
+      return i18next.t('ambrosia.data.ambrosiaFreeRedLuckUpgrades.effect', {
+        amount: format(levels, 0, true)
+      })
+    },
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow4', 'freeLevels'),
+    name: () => i18next.t('ambrosia.data.ambrosiaFreeRedLuckUpgrades.name'),
+    description: () => i18next.t('ambrosia.data.ambrosiaFreeRedLuckUpgrades.description'),
+    unlockCriterion: 'Exalt5x1'
+  },
+  ambrosiaFreeQuarkUpgrades: {
+    level: 0,
+    ambrosiaInvested: 0,
+    blueberriesInvested: 0,
+    maxLevel: 10,
+    costPerLevel: 25000,
+    blueberryCost: 2,
+    ignoreEXALT: false,
+    prerequisites: {},
+    costFormula: (level: number, baseCost: number): number => {
+      return baseCost * (Math.pow(level + 1, 3) - Math.pow(level, 3))
+    },
+    effects: (n: number) => {
+      return n / 10 // freeQuarkUpgrades
+    },
+    effectsDescription: function() {
+      const levels = getAmbrosiaUpgradeEffects('ambrosiaFreeQuarkUpgrades', 'freeQuarkUpgrades')
+      return i18next.t('ambrosia.data.ambrosiaFreeQuarkUpgrades.effect', {
+        amount: format(levels, 1, true)
+      })
+    },
+    extraLevelCalc: () => getRedAmbrosiaUpgradeEffects('freeLevelsRow5', 'freeLevels'),
+    name: () => i18next.t('ambrosia.data.ambrosiaFreeQuarkUpgrades.name'),
+    description: () => i18next.t('ambrosia.data.ambrosiaFreeQuarkUpgrades.description'),
+    unlockCriterion: 'Exalt5x1'
   }
 }
-
-export const ambrosiaUpgradeNames = Object.keys(ambrosiaUpgrades) as AmbrosiaUpgradeNames[]
 
 export const blankAmbrosiaUpgradeObject: Record<
   AmbrosiaUpgradeNames,
@@ -1099,7 +1210,7 @@ export const setAmbrosiaUpgradeLevels = () => {
   }
 }
 
-export const getAmbrosiaUpgradeEffectiveLevels = (upgradeKey: AmbrosiaUpgradeNames): number => {
+const getAmbrosiaUpgradeEffectiveLevels = (upgradeKey: AmbrosiaUpgradeNames): number => {
   const upgrade = ambrosiaUpgrades[upgradeKey]
   return ((player.singularityChallenges.noAmbrosiaUpgrades.enabled
       || player.singularityChallenges.sadisticPrequel.enabled) && !upgrade.ignoreEXALT)
@@ -1107,19 +1218,15 @@ export const getAmbrosiaUpgradeEffectiveLevels = (upgradeKey: AmbrosiaUpgradeNam
     : upgrade.level + upgrade.extraLevelCalc()
 }
 
-export const getAmbrosiaUpgradeEffects = <T extends AmbrosiaUpgradeNames>(
-  upgradeKey: T
-): AmbrosiaUpgradeRewards[T] => {
+export const getAmbrosiaUpgradeEffects = <T extends AmbrosiaUpgradeNames, K extends keyof AmbrosiaUpgradeRewards[T]>(
+  upgradeKey: T,
+  key: K
+): AmbrosiaUpgradeRewards[T][K] => {
   const effectiveLevels = getAmbrosiaUpgradeEffectiveLevels(upgradeKey)
-  return ambrosiaUpgrades[upgradeKey].effects(effectiveLevels)
+  return ambrosiaUpgrades[upgradeKey].effects(effectiveLevels, key) as AmbrosiaUpgradeRewards[T][K]
 }
 
-export const getAmbrosiaUpgradeEffectsDescription = (upgradeKey: AmbrosiaUpgradeNames): string => {
-  const effectiveLevels = getAmbrosiaUpgradeEffectiveLevels(upgradeKey)
-  return ambrosiaUpgrades[upgradeKey].effectsDescription(effectiveLevels)
-}
-
-export const getAmbrosiaUpgradeCostTNL = (upgradeKey: AmbrosiaUpgradeNames): number => {
+const getAmbrosiaUpgradeCostTNL = (upgradeKey: AmbrosiaUpgradeNames): number => {
   const upgrade = ambrosiaUpgrades[upgradeKey]
   if (upgrade.level === upgrade.maxLevel) {
     return 0
@@ -1127,13 +1234,13 @@ export const getAmbrosiaUpgradeCostTNL = (upgradeKey: AmbrosiaUpgradeNames): num
   return upgrade.costFormula(upgrade.level, upgrade.costPerLevel)
 }
 
-export const checkAmbrosiaUpgradePrerequisites = (upgradeKey: AmbrosiaUpgradeNames): boolean => {
+const checkAmbrosiaUpgradePrerequisites = (upgradeKey: AmbrosiaUpgradeNames): boolean => {
   const upgrade = ambrosiaUpgrades[upgradeKey]
   const prerequisites = upgrade.prerequisites
 
   for (const [prereq, val] of Object.entries(prerequisites)) {
     const k = prereq as AmbrosiaUpgradeNames
-    if (ambrosiaUpgrades[k].level < val!) {
+    if (ambrosiaUpgrades[k].level < val) {
       return false
     }
   }
@@ -1158,17 +1265,19 @@ export const ambrosiaUpgradeToString = (upgradeKey: AmbrosiaUpgradeNames): strin
     preReqText = String(i18next.t('ambrosia.prerequisite'))
     for (const [prereq, val] of Object.entries(upgrade.prerequisites)) {
       const k = prereq as AmbrosiaUpgradeNames
-      const color = ambrosiaUpgrades[k].level >= val! ? 'green' : 'red'
-      const met = ambrosiaUpgrades[k].level >= val!
+      const ambrosiaNameColor = ambrosiaUpgrades[k].level >= val ? 'green' : 'red'
+      const met = ambrosiaUpgrades[k].level >= val
         ? ''
         : i18next.t('ambrosia.prereqNotMet')
-      preReqText = `${preReqText}<span style="color:${color}"> ${ambrosiaUpgrades[k].name()} lv.${val} ${met}</span> |`
+      preReqText = `${preReqText}<span style="color:${ambrosiaNameColor}"> ${
+        ambrosiaUpgrades[k].name()
+      } lv.${val} ${met}</span> |`
     }
 
     preReqText = preReqText.slice(0, -1)
   }
 
-  const effectsDescription = getAmbrosiaUpgradeEffectsDescription(upgradeKey)
+  const effectsDescription = upgrade.effectsDescription()
 
   const nameHTML = `<span style="color: gold">${upgrade.name()}</span>`
   const levelHTML = `<span style="color: ${color}"> ${i18next.t('general.level')} ${
@@ -1177,11 +1286,9 @@ export const ambrosiaUpgradeToString = (upgradeKey: AmbrosiaUpgradeNames): strin
   const preReqHTML = preReqText ? `${preReqText}<br>` : ''
   const descriptionHTML = `<span style="color: lightblue">${upgrade.description()}</span>`
   const effectsHTML = `<span style="color: gold">${effectsDescription}</span>`
-  const costNextLevelHTML = `${
-    i18next.t('ambrosia.ambrosiaCost', {
-      amount: format(costNextLevel, 0, true)
-    })
-  }`
+  const costNextLevelHTML = i18next.t('ambrosia.ambrosiaCost', {
+    amount: format(costNextLevel, 0, true)
+  })
   const blueberryCostHTML = `${
     i18next.t('ambrosia.blueberryCost')
   } <span style="color:blue">${upgrade.blueberryCost}</span>`
@@ -1300,7 +1407,7 @@ export const buyAmbrosiaUpgradeLevel = async (
   }
   if (purchased > 1) {
     return Alert(
-      `${i18next.t('octeract.buyLevel.multiBuy', { n: format(purchased) })}`
+      i18next.t('octeract.buyLevel.multiBuy', { n: format(purchased) })
     )
   }
 }
@@ -1332,7 +1439,7 @@ export const resetBlueberryTree = (giveAlert = true) => {
   if (giveAlert) return Alert(i18next.t('ambrosia.refund'))
 }
 
-export const validateBlueberryTree = (modules: BlueberryOpt) => {
+const validateBlueberryTree = (modules: BlueberryOpt) => {
   // Check for empty object (perhaps from the loadouts?)
   if (Object.keys(modules).length === 0) {
     return false
@@ -1347,13 +1454,14 @@ export const validateBlueberryTree = (modules: BlueberryOpt) => {
   let meetsPrerequisites = true
   let meetsAmbrosia = true
   let meetsBlueberries = true
+  let meetsUnlockConditions = true
 
   for (const [key, val] of Object.entries(modules)) {
     const k = key as AmbrosiaUpgradeNames
 
     // Nix malicious or bad values
     if (
-      val! < 0
+      val < 0
       || !Number.isFinite(val)
       || !Number.isInteger(val)
       || Number.isNaN(val)
@@ -1364,18 +1472,29 @@ export const validateBlueberryTree = (modules: BlueberryOpt) => {
     if (ambrosiaUpgrades[k] === undefined) return false
 
     // Set val to max if it exceeds it, since it is possible module caps change over time.
-    const effectiveVal = Math.min(ambrosiaUpgrades[k].maxLevel, val!)
+    const effectiveVal = Math.min(ambrosiaUpgrades[k].maxLevel, val)
+
+    // Check if you have the module unlocked.
+    if (effectiveVal > 0) {
+      const unlockCriterion = ambrosiaUpgrades[k].unlockCriterion
+      if (unlockCriterion === 'Exalt1x1' && !(player.singularityChallenges.noSingularityUpgrades.completions > 0)) {
+        meetsUnlockConditions = false
+      }
+      if (unlockCriterion === 'Exalt5x1' && !(player.singularityChallenges.noAmbrosiaUpgrades.completions > 0)) {
+        meetsUnlockConditions = false
+      }
+    }
 
     // Check prereq for this specific module
     const prereqs = ambrosiaUpgrades[k].prerequisites
-    if (prereqs !== undefined && val! > 0) {
+    if (prereqs !== undefined && val > 0) {
       for (const [key2, val2] of Object.entries(prereqs)) {
         const k2 = key2 as keyof BlueberryOpt
         const level = modules[k2]
           ?? -1 /* If undefined, this is saying 'We need to have module
         set to level val2 but it isn't even in our module loadout, so it cannot possibly satisfy prereqs'*/
 
-        if (level < val2!) {
+        if (level < val2) {
           meetsPrerequisites = false
         }
       }
@@ -1391,7 +1510,7 @@ export const validateBlueberryTree = (modules: BlueberryOpt) => {
       const valFunc = ambrosiaUpgrades[k].costFormula
       const baseCost = ambrosiaUpgrades[k].costPerLevel
       let tempCost = 0
-      for (let i = 0; i < val!; i++) {
+      for (let i = 0; i < val; i++) {
         tempCost += valFunc(i, baseCost)
       }
       spentAmbrosia += tempCost
@@ -1401,10 +1520,10 @@ export const validateBlueberryTree = (modules: BlueberryOpt) => {
   meetsAmbrosia = ambrosiaBudget >= spentAmbrosia
   meetsBlueberries = blueberryBudget >= spentBlueberries
 
-  return meetsPrerequisites && meetsAmbrosia && meetsBlueberries
+  return meetsPrerequisites && meetsAmbrosia && meetsBlueberries && meetsUnlockConditions
 }
 
-export const getBlueberryTree = () => {
+const getBlueberryTree = () => {
   return Object.fromEntries(
     Object.entries(ambrosiaUpgrades).map(([key, value]) => {
       return [key, value.level]
@@ -1412,11 +1531,11 @@ export const getBlueberryTree = () => {
   ) as BlueberryOpt
 }
 
-export const fixBlueberryLevel = (modules: BlueberryOpt) => {
+const fixBlueberryLevel = (modules: BlueberryOpt) => {
   return Object.fromEntries(
     Object.entries(modules).map(([key, value]) => {
       const k = key as AmbrosiaUpgradeNames
-      return [k, Math.min(value!, ambrosiaUpgrades[k].maxLevel)]
+      return [k, Math.min(value, ambrosiaUpgrades[k].maxLevel)]
     })
   )
 }
@@ -1428,7 +1547,7 @@ export const exportBlueberryTree = () => {
   void exportData(save, name)
 }
 
-export const createBlueberryTree = (modules: BlueberryOpt) => {
+const createBlueberryTree = (modules: BlueberryOpt) => {
   // Check to see if tree being created is valid.
   const isPossible = validateBlueberryTree(modules)
   if (!isPossible) {
@@ -1470,7 +1589,7 @@ export const importBlueberryTree = (input: string | null) => {
       const modules = JSON.parse(input) as BlueberryOpt
       createBlueberryTree(modules)
       createLoadoutDescription(0, modules)
-    } catch (err) {
+    } catch {
       return Alert(i18next.t('ambrosia.importTree.error'))
     }
   }
@@ -1485,7 +1604,7 @@ export const loadoutHandler = (n: number, modules: BlueberryOpt) => {
   }
 }
 
-export const saveBlueberryTree = async (
+const saveBlueberryTree = async (
   input: number,
   previous: BlueberryOpt
 ) => {
@@ -1590,7 +1709,7 @@ export const displayOnlyLoadout = (loadout: BlueberryOpt) => {
       }
     } else {
       img.classList.add('superDimmed')
-      levelOverlay!.textContent = ''
+      levelOverlay.textContent = ''
     }
   }
 }

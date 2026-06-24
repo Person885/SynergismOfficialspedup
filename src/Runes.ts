@@ -1,4 +1,4 @@
-import { calculateOfferings, calculateSalvageRuneEXPMultiplier, isIARuneUnlocked } from './Calculate'
+import { calculateOfferings, calculateSalvageRuneEXPMultiplier } from './Calculate'
 import { format, formatAsPercentIncrease, player } from './Synergism'
 import { Globals as G } from './Variables'
 
@@ -12,19 +12,13 @@ import { getAntUpgradeEffect } from './Features/Ants/AntUpgrades/lib/upgrade-eff
 import { AntUpgrades } from './Features/Ants/AntUpgrades/structs/structs'
 import { getLevelMilestone } from './Levels'
 import { PCoinUpgradeEffects } from './PseudoCoinUpgrades'
-import { firstFiveRuneEffectivenessStats, runeEffectivenessStatsSI } from './Statistics'
+import { resetTiers } from './Reset'
+import { createShopUpgradeTypeIcon, getShopUpgradeEffects, ShopUpgradeGroups } from './Shop'
+import { getSingularityChallengeEffect } from './SingularityChallenges'
+import { calculateTotalStat, firstFiveRuneEffectivenessStats, runeEffectivenessStatsSI } from './Statistics'
 import { Tabs } from './Tabs'
 import { getRuneBonusFromAllTalismans, getTalismanEffects } from './Talismans'
 import { assert } from './Utility'
-
-export enum resetTiers {
-  prestige = 1,
-  transcension = 2,
-  reincarnation = 3,
-  ascension = 4,
-  singularity = 5,
-  never = 6
-}
 
 export const indexToRune: Record<number, RuneKeys> = {
   1: 'speed',
@@ -37,8 +31,8 @@ export const indexToRune: Record<number, RuneKeys> = {
 }
 
 export const runeToIndex = Object.fromEntries(
-  Object.entries(indexToRune).map(([key, value]) => [value as RuneKeys, key as unknown])
-) as Record<RuneKeys, number>
+  Object.entries(indexToRune).map(([key, value]) => [value, key])
+) as Record<RuneKeys, string>
 
 type RuneTypeMap = {
   speed: {
@@ -74,6 +68,7 @@ type RuneTypeMap = {
     addCodeCooldownReduction: number
     offeringLog10: number
     obtainiumLog10: number
+    cubeBonus: number
   }
   horseShoe: {
     ambrosiaLuck: number
@@ -85,6 +80,13 @@ type RuneTypeMap = {
     corruptionFreeLevels: number
     infiniteAscentFreeLevel: number
   }
+  topHat: {
+    freeOfferingLevels: number
+    freeObtainiumLevels: number
+    freeCubeLevels: number
+    freeSpeedLevels: number
+    freeInfinityLevels: number
+  }
 }
 
 export type RuneKeys = keyof RuneTypeMap
@@ -94,7 +96,7 @@ interface RuneHTMLStyle {
   nameColor: string
 }
 
-export interface RuneData<K extends RuneKeys> {
+interface RuneData<T extends RuneKeys, K extends keyof RuneTypeMap[T]> {
   level: number
   runeEXP: Decimal
   costCoefficient: Decimal
@@ -106,7 +108,7 @@ export interface RuneData<K extends RuneKeys> {
   runeEXPPerOffering: (purchasedLevels: number) => Decimal
   isUnlocked: () => boolean
   minimalResetTier: keyof typeof resetTiers
-  effects: (n: number) => RuneTypeMap[K]
+  effects: (n: number, key: K) => RuneTypeMap[T][K]
   effectsDescription: () => string
   name: () => string
   description: () => string
@@ -114,14 +116,16 @@ export interface RuneData<K extends RuneKeys> {
   runeHTMLStyle: RuneHTMLStyle
 }
 
-export const firstFiveFreeLevels = () => {
+const salvagePerkLevels = [30, 40, 61, 81, 111, 131, 161, 191, 236, 260]
+
+const firstFiveFreeLevels = () => {
   return (
     getAntUpgradeEffect(AntUpgrades.FreeRunes).freeRuneLevel
     + 7 * Math.min(player.constantUpgrades[7], 1000)
   )
 }
 
-export const bonusRuneLevelsSpeed = () => {
+const bonusRuneLevelsSpeed = () => {
   return (
     getRuneBonusFromAllTalismans('speed')
     + (
@@ -138,7 +142,7 @@ export const bonusRuneLevelsSpeed = () => {
   )
 }
 
-export const bonusRuneLevelsDuplication = () => {
+const bonusRuneLevelsDuplication = () => {
   return (
     getRuneBonusFromAllTalismans('duplication')
     + player.upgrades[28] * Math.min(
@@ -155,44 +159,44 @@ export const bonusRuneLevelsDuplication = () => {
   )
 }
 
-export const bonusRuneLevelsPrism = () => {
+const bonusRuneLevelsPrism = () => {
   return (
     getRuneBonusFromAllTalismans('prism')
   )
 }
 
-export const bonusRuneLevelsThrift = () => {
+const bonusRuneLevelsThrift = () => {
   return (
     getRuneBonusFromAllTalismans('thrift')
   )
 }
 
-export const bonusRuneLevelsSI = () => {
+const bonusRuneLevelsSI = () => {
   return (
     getRuneBonusFromAllTalismans('superiorIntellect')
   )
 }
 
-export const bonusRuneLevelsIA = () => {
+const bonusRuneLevelsIA = () => {
   return (
     (PCoinUpgradeEffects.INSTANT_UNLOCK_2 ? 6 : 0)
     + player.cubeUpgrades[73]
     + player.campaigns.bonusRune6
     + getRuneBonusFromAllTalismans('infiniteAscent')
-    + getRuneEffects('finiteDescent').infiniteAscentFreeLevel
+    + getRuneEffects('finiteDescent', 'infiniteAscentFreeLevel')
   )
 }
 
-export const bonusRuneLevelsAntiquities = () => {
+const bonusRuneLevelsAntiquities = () => {
   return getRuneBonusFromAllTalismans('antiquities')
 }
 
-export const bonusRuneLevelsHorseShoe = () => {
+const bonusRuneLevelsHorseShoe = () => {
   return getRuneBonusFromAllTalismans('horseShoe')
-    + (player.shopUpgrades.shopHorseShoe > 0 ? 3 : 0)
+    + getShopUpgradeEffects('shopHorseShoe', 'bonusHorseLevels')
 }
 
-export const speedRuneOOMIncrease = () => {
+const speedRuneOOMIncrease = () => {
   return (
     player.upgrades[66] * 2
     + player.researches[78]
@@ -201,12 +205,12 @@ export const speedRuneOOMIncrease = () => {
     + 1.5 * CalcECC('ascension', player.challengecompletions[14])
     + player.cubeUpgrades[16]
     + getTalismanEffects('chronos').speedOOMBonus
-    + getAmbrosiaUpgradeEffects('ambrosiaRuneOOMBonus').runeOOMBonus
+    + getAmbrosiaUpgradeEffects('ambrosiaRuneOOMBonus', 'runeOOMBonus')
     + getLevelMilestone('speedRune')
   )
 }
 
-export const duplicationRuneOOMIncrease = () => {
+const duplicationRuneOOMIncrease = () => {
   return (
     0.75 * CalcECC('transcend', player.challengecompletions[1])
     + player.upgrades[66] * 2
@@ -215,12 +219,12 @@ export const duplicationRuneOOMIncrease = () => {
     + CalcECC('ascension', player.challengecompletions[11])
     + 1.5 * CalcECC('ascension', player.challengecompletions[14])
     + getTalismanEffects('exemption').duplicationOOMBonus
-    + getAmbrosiaUpgradeEffects('ambrosiaRuneOOMBonus').runeOOMBonus
+    + getAmbrosiaUpgradeEffects('ambrosiaRuneOOMBonus', 'runeOOMBonus')
     + getLevelMilestone('duplicationRune')
   )
 }
 
-export const prismRuneOOMIncrease = () => {
+const prismRuneOOMIncrease = () => {
   return (
     player.upgrades[66] * 2
     + player.researches[79]
@@ -229,12 +233,12 @@ export const prismRuneOOMIncrease = () => {
     + 1.5 * CalcECC('ascension', player.challengecompletions[14])
     + player.cubeUpgrades[16]
     + getTalismanEffects('mortuus').prismOOMBonus
-    + getAmbrosiaUpgradeEffects('ambrosiaRuneOOMBonus').runeOOMBonus
+    + getAmbrosiaUpgradeEffects('ambrosiaRuneOOMBonus', 'runeOOMBonus')
     + getLevelMilestone('prismRune')
   )
 }
 
-export const thriftRuneOOMIncrease = () => {
+const thriftRuneOOMIncrease = () => {
   return (
     player.upgrades[66] * 2
     + player.researches[77]
@@ -243,12 +247,12 @@ export const thriftRuneOOMIncrease = () => {
     + 1.5 * CalcECC('ascension', player.challengecompletions[14])
     + player.cubeUpgrades[37]
     + getTalismanEffects('midas').thriftOOMBonus
-    + getAmbrosiaUpgradeEffects('ambrosiaRuneOOMBonus').runeOOMBonus
+    + getAmbrosiaUpgradeEffects('ambrosiaRuneOOMBonus', 'runeOOMBonus')
     + getLevelMilestone('thriftRune')
   )
 }
 
-export const superiorIntellectOOMIncrease = () => {
+const superiorIntellectOOMIncrease = () => {
   return (
     player.upgrades[66] * 2
     + player.researches[115]
@@ -256,38 +260,38 @@ export const superiorIntellectOOMIncrease = () => {
     + 1.5 * CalcECC('ascension', player.challengecompletions[14])
     + player.cubeUpgrades[37]
     + getTalismanEffects('polymath').SIOOMBonus
-    + getAmbrosiaUpgradeEffects('ambrosiaRuneOOMBonus').runeOOMBonus
+    + getAmbrosiaUpgradeEffects('ambrosiaRuneOOMBonus', 'runeOOMBonus')
     + getLevelMilestone('SIRune')
   )
 }
 
-export const infiniteAscentOOMIncrease = () => {
+const infiniteAscentOOMIncrease = () => {
   return (
-    getAmbrosiaUpgradeEffects('ambrosiaRuneOOMBonus').infiniteAscentOOMBonus
+    getAmbrosiaUpgradeEffects('ambrosiaRuneOOMBonus', 'infiniteAscentOOMBonus')
   )
 }
 
-export const antiquitiesOOMIncrease = () => {
+const antiquitiesOOMIncrease = () => {
   return (
-    +player.singularityChallenges.taxmanLastStand.rewards.antiquityOOM
+    getSingularityChallengeEffect('taxmanLastStand', 'antiquityOOM')
   )
 }
 
-export const horseShoeOOMIncrease = () => {
+const horseShoeOOMIncrease = () => {
   return (
-    +player.singularityChallenges.taxmanLastStand.rewards.horseShoeOOM
+    getSingularityChallengeEffect('taxmanLastStand', 'horseShoeOOM')
   )
 }
 
 export const firstFiveEffectiveRuneLevelMult = () => {
-  return firstFiveRuneEffectivenessStats.reduce((x, y) => x * y.stat(), 1)
+  return calculateTotalStat(firstFiveRuneEffectivenessStats)
 }
 
 export const SIEffectiveRuneLevelMult = () => {
-  return runeEffectivenessStatsSI.reduce((x, y) => x * y.stat(), 1)
+  return calculateTotalStat(runeEffectivenessStatsSI)
 }
 
-export const universalRuneEXPMult = (purchasedLevels: number): Decimal => {
+const universalRuneEXPMult = (purchasedLevels: number): Decimal => {
   // recycleMult accounted for all recycle chance, but inversed so it's a multiplier instead
   const recycleMultiplier = calculateSalvageRuneEXPMultiplier()
 
@@ -332,7 +336,7 @@ export const universalRuneEXPMult = (purchasedLevels: number): Decimal => {
   return allRuneExpMultiplier.times(allRuneExpAdditiveMultiplier).times(recycleMultiplier)
 }
 
-export const runes: { [K in RuneKeys]: RuneData<K> } = {
+export const runes: { [K in RuneKeys]: RuneData<K, keyof RuneTypeMap[K]> } = {
   speed: {
     level: 0,
     runeEXP: new Decimal('0'),
@@ -340,26 +344,27 @@ export const runes: { [K in RuneKeys]: RuneData<K> } = {
     levelsPerOOM: 150,
     ignoreChal9: false,
     levelsPerOOMIncrease: () => speedRuneOOMIncrease(),
-    effects: (n) => {
-      const acceleratorPower = 0.0002 * n
-      const multiplicativeAccelerators = 1 + n / 400
-      const globalSpeed = 2 - Math.exp(-Math.cbrt(n) / 100)
-      return {
-        acceleratorPower: acceleratorPower,
-        multiplicativeAccelerators: multiplicativeAccelerators,
-        globalSpeed: globalSpeed
+    effects: (n, key) => {
+      if (key === 'acceleratorPower') {
+        return 0.0002 * n
+      } else if (key === 'multiplicativeAccelerators') {
+        return 1 + n / 400
+      } else {
+        return 2 - Math.exp(-Math.cbrt(n) / 100) // globalSpeed
       }
     },
     effectsDescription: () => {
-      const effects = getRuneEffects('speed')
+      const acceleratorPower = getRuneEffects('speed', 'acceleratorPower')
+      const multiplicativeAccelerators = getRuneEffects('speed', 'multiplicativeAccelerators')
+      const globalSpeed = getRuneEffects('speed', 'globalSpeed')
       const acceleratorPowerText = i18next.t('runes.speed.acceleratorPower', {
-        val: format(100 * effects.acceleratorPower, 2)
+        val: format(100 * acceleratorPower, 2)
       })
       const multiplicativeAcceleratorsText = i18next.t('runes.speed.freeAccelerators', {
-        val: formatAsPercentIncrease(effects.multiplicativeAccelerators, 2)
+        val: formatAsPercentIncrease(multiplicativeAccelerators, 2)
       })
       const globalSpeedText = i18next.t('runes.speed.globalSpeed', {
-        val: formatAsPercentIncrease(effects.globalSpeed, 3)
+        val: formatAsPercentIncrease(globalSpeed, 3)
       })
       return `${acceleratorPowerText}<br>${multiplicativeAcceleratorsText}<br>${globalSpeedText}`
     },
@@ -383,26 +388,27 @@ export const runes: { [K in RuneKeys]: RuneData<K> } = {
     levelsPerOOM: 120,
     ignoreChal9: false,
     levelsPerOOMIncrease: () => duplicationRuneOOMIncrease(),
-    effects: (n) => {
-      const multiplierBoosts = n / 5
-      const multiplicativeMultipliers = 1 + n / 400
-      const taxReduction = 0.001 + .999 * Math.exp(-Math.cbrt(n) / 5)
-      return {
-        multiplierBoosts: multiplierBoosts,
-        multiplicativeMultipliers: multiplicativeMultipliers,
-        taxReduction: taxReduction
+    effects: (n, key) => {
+      if (key === 'multiplierBoosts') {
+        return n / 5
+      } else if (key === 'multiplicativeMultipliers') {
+        return 1 + n / 400
+      } else {
+        return 0.001 + .999 * Math.exp(-Math.cbrt(n) / 5) // taxReduction
       }
     },
     effectsDescription: () => {
-      const effect = getRuneEffects('duplication')
+      const multiplierBoosts = getRuneEffects('duplication', 'multiplierBoosts')
+      const multiplicativeMultipliers = getRuneEffects('duplication', 'multiplicativeMultipliers')
+      const taxReduction = getRuneEffects('duplication', 'taxReduction')
       const multiplierPowerBoostsText = i18next.t('runes.duplication.multiplierPower', {
-        val: format(effect.multiplierBoosts, 2, true)
+        val: format(multiplierBoosts, 2, true)
       })
       const multiplicativeMultipliersText = i18next.t('runes.duplication.freeMultipliers', {
-        val: formatAsPercentIncrease(effect.multiplicativeMultipliers, 2)
+        val: formatAsPercentIncrease(multiplicativeMultipliers, 2)
       })
       const taxReductionText = i18next.t('runes.duplication.taxReduction', {
-        val: format(100 * (1 - effect.taxReduction), 3, true)
+        val: format(100 * (1 - taxReduction), 3, true)
       })
       return `${multiplierPowerBoostsText}<br>${multiplicativeMultipliersText}<br>${taxReductionText}`
     },
@@ -426,21 +432,21 @@ export const runes: { [K in RuneKeys]: RuneData<K> } = {
     levelsPerOOM: 90,
     ignoreChal9: false,
     levelsPerOOMIncrease: () => prismRuneOOMIncrease(),
-    effects: (level) => {
-      const productionLog10 = Math.max(0, 2 * Math.log10(1 + level / 2) + (level / 2) * Math.log10(2) - Math.log10(256))
-      const costDivisorLog10 = Math.floor(level / 10)
-      return {
-        productionLog10: productionLog10,
-        costDivisorLog10: costDivisorLog10
+    effects: (n, key) => {
+      if (key === 'productionLog10') {
+        return Math.max(0, 2 * Math.log10(1 + n / 2) + (n / 2) * Math.log10(2) - Math.log10(256))
+      } else {
+        return Math.floor(n / 10) // costDivisorLog10
       }
     },
     effectsDescription: () => {
-      const effect = getRuneEffects('prism')
+      const productionLog10 = getRuneEffects('prism', 'productionLog10')
+      const costDivisorLog10 = getRuneEffects('prism', 'costDivisorLog10')
       const productionText = i18next.t('runes.prism.crystalProduction', {
-        val: format(Decimal.pow(10, effect.productionLog10), 2, true)
+        val: format(Decimal.pow(10, productionLog10), 2, true)
       })
       const costReductionText = i18next.t('runes.prism.costDivisor', {
-        val: format(Decimal.pow(10, effect.costDivisorLog10), 0, true)
+        val: format(Decimal.pow(10, costDivisorLog10), 0, true)
       })
       return `${productionText}<br>${costReductionText}`
     },
@@ -464,22 +470,23 @@ export const runes: { [K in RuneKeys]: RuneData<K> } = {
     levelsPerOOM: 60,
     ignoreChal9: false,
     levelsPerOOMIncrease: () => thriftRuneOOMIncrease(),
-    effects: (level) => {
-      const costDelay = Math.min(1e15, level / 125)
-      const salvage = 2.5 * Math.log(1 + level / 10)
-      const taxReduction = 0.01 + 0.99 * Math.exp(-Math.cbrt(level) / 10)
-      return {
-        costDelay: costDelay,
-        salvage: salvage,
-        taxReduction: taxReduction
+    effects: (n, key) => {
+      if (key === 'costDelay') {
+        return Math.min(1e15, n / 125)
+      } else if (key === 'salvage') {
+        return 2.5 * Math.log(1 + n / 10)
+      } else {
+        return 0.01 + 0.99 * Math.exp(-Math.cbrt(n) / 10) // taxReduction
       }
     },
     effectsDescription: () => {
-      const effect = getRuneEffects('thrift')
-      const costDelayText = i18next.t('runes.thrift.costDelay', { val: format(effect.costDelay, 0, true) })
-      const salvageText = i18next.t('runes.thrift.salvage', { val: format(effect.salvage, 2, true) })
+      const costDelay = getRuneEffects('thrift', 'costDelay')
+      const salvage = getRuneEffects('thrift', 'salvage')
+      const taxReduction = getRuneEffects('thrift', 'taxReduction')
+      const costDelayText = i18next.t('runes.thrift.costDelay', { val: format(costDelay, 0, true) })
+      const salvageText = i18next.t('runes.thrift.salvage', { val: format(salvage, 2, true) })
       const taxReductionText = i18next.t('runes.thrift.taxReduction', {
-        val: format(100 * (1 - effect.taxReduction), 3, true)
+        val: format(100 * (1 - taxReduction), 3, true)
       })
       return `${costDelayText}<br>${salvageText}<br>${taxReductionText}`
     },
@@ -503,25 +510,26 @@ export const runes: { [K in RuneKeys]: RuneData<K> } = {
     levelsPerOOM: 30,
     ignoreChal9: false,
     levelsPerOOMIncrease: () => superiorIntellectOOMIncrease(),
-    effects: (level) => {
-      const offeringMult = 1 + level / 2000
-      const obtainiumMult = 1 + level / 200
-      const antSpeed = Math.pow(1 + level / 500, 2)
-      return {
-        offeringMult: offeringMult,
-        obtainiumMult: obtainiumMult,
-        antSpeed: antSpeed
+    effects: (n, key) => {
+      if (key === 'offeringMult') {
+        return 1 + n / 2000
+      } else if (key === 'obtainiumMult') {
+        return 1 + n / 200
+      } else {
+        return Math.pow(1 + n / 500, 2) // antSpeed
       }
     },
     effectsDescription: () => {
-      const effect = getRuneEffects('superiorIntellect')
+      const offeringMult = getRuneEffects('superiorIntellect', 'offeringMult')
+      const obtainiumMult = getRuneEffects('superiorIntellect', 'obtainiumMult')
+      const antSpeed = getRuneEffects('superiorIntellect', 'antSpeed')
       const offeringMultText = i18next.t('runes.superiorIntellect.offeringMult', {
-        val: formatAsPercentIncrease(effect.offeringMult, 2)
+        val: formatAsPercentIncrease(offeringMult, 2)
       })
       const obtainiumMultText = i18next.t('runes.superiorIntellect.obtainiumMult', {
-        val: formatAsPercentIncrease(effect.obtainiumMult, 2)
+        val: formatAsPercentIncrease(obtainiumMult, 2)
       })
-      const antSpeedText = i18next.t('runes.superiorIntellect.antSpeed', { val: format(effect.antSpeed, 2) })
+      const antSpeedText = i18next.t('runes.superiorIntellect.antSpeed', { val: format(antSpeed, 2) })
       return `${offeringMultText}<br>${obtainiumMultText}<br>${antSpeedText}`
     },
     effectiveLevelMult: () => firstFiveEffectiveRuneLevelMult() * SIEffectiveRuneLevelMult(),
@@ -544,34 +552,30 @@ export const runes: { [K in RuneKeys]: RuneData<K> } = {
     levelsPerOOM: 1 / 2,
     ignoreChal9: true,
     levelsPerOOMIncrease: () => infiniteAscentOOMIncrease(),
-    effects: (level) => {
-      const quarkMult = 1 + level / 500 + (level > 0 ? 0.1 : 0)
-      const cubeMult = 1 + level / 100
-
-      const salvagePerkLevels = [30, 40, 61, 81, 111, 131, 161, 191, 236, 260]
-      const salvageCoefficient = 0.025 * salvagePerkLevels.filter((x) => x <= player.highestSingularityCount).length
-      const salvage = salvageCoefficient * level
-
-      return {
-        quarkMult: quarkMult,
-        cubeMult: cubeMult,
-        salvage: salvage
+    effects: (n, key) => {
+      if (key === 'quarkMult') {
+        return 1 + n / 500 + (n > 0 ? 0.1 : 0)
+      } else if (key === 'cubeMult') {
+        return 1 + n / 100
+      } else {
+        return n * 0.025 * salvagePerkLevels.filter((x) => x <= player.highestSingularityCount).length // salvage
       }
     },
     effectsDescription: () => {
-      const effectValues = getRuneEffects('infiniteAscent')
+      const quarkMult = getRuneEffects('infiniteAscent', 'quarkMult')
+      const cubeMult = getRuneEffects('infiniteAscent', 'cubeMult')
+      const salvage = getRuneEffects('infiniteAscent', 'salvage')
       const quarkText = i18next.t('runes.infiniteAscent.quarkBonus', {
-        val: formatAsPercentIncrease(effectValues.quarkMult, 2)
+        val: formatAsPercentIncrease(quarkMult, 2)
       })
       const cubeText = i18next.t('runes.infiniteAscent.cubeBonus', {
-        val: formatAsPercentIncrease(effectValues.cubeMult, 2)
+        val: formatAsPercentIncrease(cubeMult, 2)
       })
       if (player.highestSingularityCount >= 30) {
-        const salvagePerkLevels = [30, 40, 61, 81, 111, 131, 161, 191, 236, 260]
         const salvageCoefficient = 0.025 * salvagePerkLevels.filter((x) => x <= player.highestSingularityCount).length
         const salvageText = `<span style="color: lightgoldenrodyellow">${
           i18next.t('runes.infiniteAscent.salvage', {
-            val: format(effectValues.salvage, 2, true),
+            val: format(salvage, 2, true),
             val2: format(salvageCoefficient, 3, true)
           })
         }</span>`
@@ -583,7 +587,7 @@ export const runes: { [K in RuneKeys]: RuneData<K> } = {
     effectiveLevelMult: () => 1,
     freeLevels: () => bonusRuneLevelsIA(),
     runeEXPPerOffering: (purchasedLevels) => universalRuneEXPMult(purchasedLevels),
-    isUnlocked: () => isIARuneUnlocked(),
+    isUnlocked: () => getShopUpgradeEffects('infiniteAscent', 'runeUnlocked'),
     minimalResetTier: 'singularity',
     name: () => i18next.t('runes.infiniteAscent.name'),
     description: () => i18next.t('runes.infiniteAscent.description'),
@@ -600,31 +604,38 @@ export const runes: { [K in RuneKeys]: RuneData<K> } = {
     levelsPerOOM: 1 / 50,
     ignoreChal9: true,
     levelsPerOOMIncrease: () => antiquitiesOOMIncrease(),
-    effects: (level) => {
-      const addCodeCooldownReduction = level > 0 ? 0.8 - 0.3 * (level - 1) / (level + 10) : 1
-      const offeringLog10 = level
-      const obtainiumLog10 = level
-      return {
-        addCodeCooldownReduction: addCodeCooldownReduction,
-        offeringLog10: offeringLog10,
-        obtainiumLog10: obtainiumLog10
+    effects: (n, key) => {
+      if (key === 'addCodeCooldownReduction') {
+        return n > 0 ? 0.8 - 0.3 * (n - 1) / (n + 10) : 1
+      } else if (key === 'offeringLog10') {
+        return n
+      } else if (key === 'obtainiumLog10') {
+        return n
+      } else {
+        return (n > 0) ? Math.pow(1.01, Math.min(5, n) * player.singularityCount) : 1 // cubeBonus
       }
     },
     effectsDescription: () => {
-      const effect = getRuneEffects('antiquities')
+      const offeringLog10 = getRuneEffects('antiquities', 'offeringLog10')
+      const obtainiumLog10 = getRuneEffects('antiquities', 'obtainiumLog10')
+      const addCodeCooldownReduction = getRuneEffects('antiquities', 'addCodeCooldownReduction')
+      const cubeBonus = getRuneEffects('antiquities', 'cubeBonus')
       const singularText = i18next.t('runes.antiquities.singularityUnlock', {
         symbol: runes.antiquities.level >= 1 ? '<span class="rainbowText">✔</span>' : '<span class="red">✗</span>'
       })
       const offeringText = i18next.t('runes.antiquities.offeringBonus', {
-        val: format(Decimal.pow(10, effect.offeringLog10), 2, true)
+        val: format(Decimal.pow(10, offeringLog10), 2, true)
       })
       const obtainiumText = i18next.t('runes.antiquities.obtainiumBonus', {
-        val: format(Decimal.pow(10, effect.obtainiumLog10), 2, true)
+        val: format(Decimal.pow(10, obtainiumLog10), 2, true)
       })
       const addCodeCooldownReductionText = i18next.t('runes.antiquities.addCode', {
-        val: formatAsPercentIncrease(effect.addCodeCooldownReduction, 2)
+        val: formatAsPercentIncrease(addCodeCooldownReduction, 2)
       })
-      return `${singularText}<br>${offeringText}<br>${obtainiumText}<br>${addCodeCooldownReductionText}`
+      const cubeBonusText = i18next.t('runes.antiquities.cubeBonus', {
+        val: formatAsPercentIncrease(cubeBonus, 2)
+      })
+      return `${singularText}<br>${offeringText}<br>${obtainiumText}<br>${addCodeCooldownReductionText}<br>${cubeBonusText}`
     },
     effectiveLevelMult: () => 1,
     freeLevels: () => bonusRuneLevelsAntiquities(),
@@ -646,22 +657,23 @@ export const runes: { [K in RuneKeys]: RuneData<K> } = {
     levelsPerOOM: 1 / 20,
     ignoreChal9: true,
     levelsPerOOMIncrease: () => horseShoeOOMIncrease(),
-    effects: (level) => {
-      const ambrosiaLuck = level
-      const redLuck = level / 5
-      const redLuckConversion = -0.5 * level / (level + 50)
-      return {
-        ambrosiaLuck: ambrosiaLuck,
-        redLuck: redLuck,
-        redLuckConversion: redLuckConversion
+    effects: (n, key) => {
+      if (key === 'ambrosiaLuck') {
+        return n
+      } else if (key === 'redLuck') {
+        return n / 5
+      } else {
+        return -0.5 * n / (n + 50) // redLuckConversion
       }
     },
     effectsDescription: () => {
-      const effect = getRuneEffects('horseShoe')
-      const ambrosiaLuckText = i18next.t('runes.horseShoe.ambrosiaLuck', { val: format(effect.ambrosiaLuck, 2, true) })
-      const redLuckText = i18next.t('runes.horseShoe.redLuck', { val: format(effect.redLuck, 2, true) })
+      const ambrosiaLuck = getRuneEffects('horseShoe', 'ambrosiaLuck')
+      const redLuck = getRuneEffects('horseShoe', 'redLuck')
+      const redLuckConversion = getRuneEffects('horseShoe', 'redLuckConversion')
+      const ambrosiaLuckText = i18next.t('runes.horseShoe.ambrosiaLuck', { val: format(ambrosiaLuck, 2, true) })
+      const redLuckText = i18next.t('runes.horseShoe.redLuck', { val: format(redLuck, 2, true) })
       const redLuckConversionText = i18next.t('runes.horseShoe.luckConversion', {
-        val: format(effect.redLuckConversion, 3, true)
+        val: format(redLuckConversion, 3, true)
       })
       return `${ambrosiaLuckText}<br>${redLuckText}<br>${redLuckConversionText}`
     },
@@ -669,8 +681,7 @@ export const runes: { [K in RuneKeys]: RuneData<K> } = {
     freeLevels: () => bonusRuneLevelsHorseShoe(),
     runeEXPPerOffering: (purchasedLevels) => universalRuneEXPMult(purchasedLevels),
     isUnlocked: () => {
-      const condition = Boolean(player.singularityChallenges.taxmanLastStand.rewards.horseShoeUnlock)
-      return condition
+      return getSingularityChallengeEffect('taxmanLastStand', 'horseShoeUnlock')
     },
     minimalResetTier: 'never',
     name: () => i18next.t('runes.horseShoe.name'),
@@ -688,33 +699,34 @@ export const runes: { [K in RuneKeys]: RuneData<K> } = {
     levelsPerOOM: 0.1,
     ignoreChal9: true,
     levelsPerOOMIncrease: () => 0,
-    effects: (level) => {
-      const ascensionScore = level >= 1 ? 1.04 + 0.96 * (level - 1) / (level + 25) : 1
-      const corruptionFreeLevels = level >= 1 ? 0.01 + 0.14 * (level - 1) / (level + 16) : 0
-      const infiniteAscentFreeLevel = Math.floor(level / 2)
-      return {
-        ascensionScore: ascensionScore,
-        corruptionFreeLevels: corruptionFreeLevels,
-        infiniteAscentFreeLevel: infiniteAscentFreeLevel
+    effects: (n, key) => {
+      if (key === 'ascensionScore') {
+        return n >= 1 ? 1.04 + 0.96 * (n - 1) / (n + 25) : 1
+      } else if (key === 'corruptionFreeLevels') {
+        return n >= 1 ? 0.01 + 0.14 * (n - 1) / (n + 16) : 0
+      } else {
+        return Math.floor(n / 2) // infiniteAscentFreeLevel
       }
     },
     effectsDescription: () => {
-      const effect = getRuneEffects('finiteDescent')
+      const corruptionFreeLevels = getRuneEffects('finiteDescent', 'corruptionFreeLevels')
+      const ascensionScore = getRuneEffects('finiteDescent', 'ascensionScore')
+      const infiniteAscentFreeLevel = getRuneEffects('finiteDescent', 'infiniteAscentFreeLevel')
       const corruptionFreeLevelsText = i18next.t('runes.finiteDescent.corruptionLevels', {
-        val: format(effect.corruptionFreeLevels, 3, true)
+        val: format(corruptionFreeLevels, 3, true)
       })
       const ascensionScoreText = i18next.t('runes.finiteDescent.ascensionScore', {
-        val: formatAsPercentIncrease(effect.ascensionScore, 3)
+        val: formatAsPercentIncrease(ascensionScore, 3)
       })
       const infiniteAscentFreeLevelText = i18next.t('runes.finiteDescent.infiniteAscentLevels', {
-        val: format(effect.infiniteAscentFreeLevel, 0, true)
+        val: format(infiniteAscentFreeLevel, 0, true)
       })
       return `${corruptionFreeLevelsText}<br>${ascensionScoreText}<br>${infiniteAscentFreeLevelText}`
     },
     effectiveLevelMult: () => 1,
     freeLevels: () => 0,
     runeEXPPerOffering: (purchasedLevels) => universalRuneEXPMult(purchasedLevels),
-    isUnlocked: () => player.shopUpgrades.shopSadisticRune > 0,
+    isUnlocked: () => getShopUpgradeEffects('shopSadisticRune', 'runeUnlocked'),
     minimalResetTier: 'ascension',
     name: () => i18next.t('runes.finiteDescent.name'),
     description: () => i18next.t('runes.finiteDescent.description'),
@@ -722,6 +734,72 @@ export const runes: { [K in RuneKeys]: RuneData<K> } = {
     runeHTMLStyle: {
       borderColor: 'black',
       nameColor: 'dimgray'
+    }
+  },
+  topHat: {
+    level: 0,
+    runeEXP: new Decimal('0'),
+    costCoefficient: new Decimal('1'),
+    levelsPerOOM: 1,
+    ignoreChal9: false,
+    levelsPerOOMIncrease: () => 0,
+    effects: (n, key) => {
+      if (key === 'freeOfferingLevels') {
+        return Math.round(200 * (1 - Math.pow(0.995, n))) / 10
+      } else if (key === 'freeObtainiumLevels') {
+        return Math.round(200 * (1 - Math.pow(0.995, n))) / 10
+      } else if (key === 'freeCubeLevels') {
+        return Math.round(150 * (1 - Math.pow(0.997, n))) / 10
+      } else if (key === 'freeSpeedLevels') {
+        return Math.round(150 * (1 - Math.pow(0.997, n))) / 10
+      } else {
+        return Math.round(100 * (1 - Math.pow(0.999, n))) / 10 // freeInfinityLevels
+      }
+    },
+    effectsDescription: () => {
+      const freeOfferingLevels = getRuneEffects('topHat', 'freeOfferingLevels')
+      const freeObtainiumLevels = getRuneEffects('topHat', 'freeObtainiumLevels')
+      const freeCubeLevels = getRuneEffects('topHat', 'freeCubeLevels')
+      const freeSpeedLevels = getRuneEffects('topHat', 'freeSpeedLevels')
+      const freeInfinityLevels = getRuneEffects('topHat', 'freeInfinityLevels')
+      const offeringLevelsText = i18next.t('runes.topHat.freeLevelTemplate', {
+        typeIcon: createShopUpgradeTypeIcon(ShopUpgradeGroups.Offering),
+        val: format(freeOfferingLevels, 1, true),
+        max: 20
+      })
+      const obtainiumLevelsText = i18next.t('runes.topHat.freeLevelTemplate', {
+        typeIcon: createShopUpgradeTypeIcon(ShopUpgradeGroups.Obtainium),
+        val: format(freeObtainiumLevels, 1, true),
+        max: 20
+      })
+      const cubeLevelsText = i18next.t('runes.topHat.freeLevelTemplate', {
+        typeIcon: createShopUpgradeTypeIcon(ShopUpgradeGroups.Cubes),
+        val: format(freeCubeLevels, 1, true),
+        max: 15
+      })
+      const speedLevelsText = i18next.t('runes.topHat.freeLevelTemplate', {
+        typeIcon: createShopUpgradeTypeIcon(ShopUpgradeGroups.Speed),
+        val: format(freeSpeedLevels, 1, true),
+        max: 15
+      })
+      const infinityLevelsText = i18next.t('runes.topHat.freeLevelTemplate', {
+        typeIcon: createShopUpgradeTypeIcon(ShopUpgradeGroups.InfinityUpgrades),
+        val: format(freeInfinityLevels, 1, true),
+        max: 10
+      })
+      return `${offeringLevelsText}<br>${obtainiumLevelsText}<br>${cubeLevelsText}<br>${speedLevelsText}<br>${infinityLevelsText}`
+    },
+    effectiveLevelMult: () => 1,
+    freeLevels: () => 0,
+    runeEXPPerOffering: (purchasedLevels) => universalRuneEXPMult(purchasedLevels),
+    isUnlocked: () => getSingularityChallengeEffect('noQuarkUpgrades', 'topHatUnlock'),
+    minimalResetTier: 'singularity',
+    name: () => i18next.t('runes.topHat.name'),
+    description: () => i18next.t('runes.topHat.description'),
+    valueText: () => i18next.t('runes.topHat.values'),
+    runeHTMLStyle: {
+      borderColor: 'white',
+      nameColor: 'gainsboro'
     }
   }
 }
@@ -737,37 +815,36 @@ export const getRuneEffectiveLevel = (rune: RuneKeys): number => {
   return (runes[rune].level + runes[rune].freeLevels()) * effectiveMult
 }
 
-export const getRuneEffects = <T extends RuneKeys>(rune: T): RuneTypeMap[T] => {
-  return runes[rune].effects(getRuneEffectiveLevel(rune))
+export const getRuneEffects = <T extends RuneKeys, K extends keyof RuneTypeMap[T]>(
+  rune: T,
+  key: K
+): RuneTypeMap[T][K] => {
+  return runes[rune].effects(getRuneEffectiveLevel(rune), key) as RuneTypeMap[T][K]
 }
 
-export const getLevelsPerOOM = (rune: RuneKeys): number => {
+const getLevelsPerOOM = (rune: RuneKeys): number => {
   return runes[rune].levelsPerOOM + runes[rune].levelsPerOOMIncrease()
 }
 
-export const getRuneEXPPerOffering = (rune: RuneKeys): Decimal => {
+const getRuneEXPPerOffering = (rune: RuneKeys): Decimal => {
   return runes[rune].runeEXPPerOffering(runes[rune].level)
 }
 
-export const computeEXPToLevel = (rune: RuneKeys, level: number) => {
+const computeEXPToLevel = (rune: RuneKeys, level: number) => {
   const levelPerOOM = getLevelsPerOOM(rune)
   return runes[rune].costCoefficient.times(Decimal.pow(10, level / levelPerOOM).minus(1))
 }
 
-export const computeEXPLeftToLevel = (rune: RuneKeys, level: number) => {
+const computeEXPLeftToLevel = (rune: RuneKeys, level: number) => {
   return Decimal.max(0, computeEXPToLevel(rune, level).minus(runes[rune].runeEXP))
 }
 
-export const computeOfferingsToLevel = (rune: RuneKeys, level: number) => {
+const computeOfferingsToLevel = (rune: RuneKeys, level: number) => {
   return Decimal.max(1, computeEXPLeftToLevel(rune, level).div(getRuneEXPPerOffering(rune)).ceil())
 }
 
-export const getRuneTNL = (rune: RuneKeys) => {
-  return computeEXPLeftToLevel(rune, runes[rune].level + 1)
-}
-
 // Gives levels to buy, total EXP to that level, and offerings required to reach that level
-export const maxRuneLevelPurchaseInformation = (rune: RuneKeys, budget: Decimal) => {
+const maxRuneLevelPurchaseInformation = (rune: RuneKeys, budget: Decimal) => {
   if (!runes[rune].isUnlocked() || budget.lt(0)) {
     return { levels: 0, expRequired: new Decimal(0), offerings: new Decimal(0) }
   }
@@ -797,7 +874,7 @@ export const maxRuneLevelPurchaseInformation = (rune: RuneKeys, budget: Decimal)
   return { levels: levelsGained, expRequired: expRequired, offerings: offeringsRequired }
 }
 
-export const levelRune = (rune: RuneKeys, timesLeveled: number, budget: Decimal) => {
+const levelRune = (rune: RuneKeys, timesLeveled: number, budget: Decimal) => {
   let budgetUsed: Decimal
 
   const expRequired = computeEXPLeftToLevel(rune, runes[rune].level + timesLeveled)
@@ -818,13 +895,13 @@ export const levelRune = (rune: RuneKeys, timesLeveled: number, budget: Decimal)
   // this.updateRuneEffectHTML()
 }
 
-export const setRuneLevel = (rune: RuneKeys, level: number) => {
+const setRuneLevel = (rune: RuneKeys, level: number) => {
   const exp = computeEXPToLevel(rune, level)
   runes[rune].level = level
   runes[rune].runeEXP = exp
 }
 
-export const updateLevelsFromEXP = (rune: RuneKeys) => {
+const updateLevelsFromEXP = (rune: RuneKeys) => {
   const levelsPerOOM = getLevelsPerOOM(rune)
   const levels = Math.floor(levelsPerOOM * Decimal.log10(runes[rune].runeEXP.div(runes[rune].costCoefficient).plus(1)))
   // Floating point imprecision fix
@@ -931,24 +1008,6 @@ export const focusedRuneLockedHTML = (rune: RuneKeys) => {
   return `${nameHTML}<br>${lockedDescriptionHTML}`
 }
 
-export const focusedRuneHTMLMobile = (rune: RuneKeys) => {
-  assert(G.currentTab === Tabs.Runes, 'current tab is not Runes')
-
-  DOMCacheGetOrSet('focusedRuneName').textContent = runes[rune].name()
-  DOMCacheGetOrSet('focusedRuneDescription').innerHTML = runes[rune].description()
-  DOMCacheGetOrSet('focusedRuneValues').innerHTML = runes[rune].valueText()
-  DOMCacheGetOrSet('focusedRuneCoefficient').textContent = i18next.t('runes.runeCoefficientText', {
-    x: format(runes[rune].levelsPerOOM, 2, true),
-    y: format(runes[rune].levelsPerOOMIncrease(), 2, true),
-    z: format(getLevelsPerOOM(rune), 2, true)
-  })
-  DOMCacheGetOrSet('focusedRuneLevelInfo').textContent = i18next.t('runes.offeringText', {
-    exp: format(getRuneEXPPerOffering(rune), 2, true),
-    offeringReq: format(computeOfferingsToLevel(rune, runes[rune].level + player.offeringbuyamount), 0, true),
-    levels: format(player.offeringbuyamount, 0, true)
-  })
-}
-
 /*export const updateRuneEffectHTML = (rune: RuneKeys) => {
   if (G.currentTab === Tabs.Runes) {
     DOMCacheGetOrSet(`${rune}RunePower`).innerHTML = runes[rune].effectsDescription()
@@ -1004,15 +1063,8 @@ export const sacrificeOfferings = (rune: RuneKeys, budget: Decimal, auto = false
   }
 
   let levelsToAdd = player.offeringbuyamount as number
-  if (auto) {
-    levelsToAdd = 20 * player.shopUpgrades.offeringAuto
-    levelsToAdd *= getLevelMilestone('runeAutobuyImprover')
-    if (player.cubeUpgrades[20] > 0) {
-      levelsToAdd *= 20
-    }
-  }
 
-  if (player.offeringbuyamount !== 100000 || auto) {
+  if (player.offeringbuyamount !== 100000 && !auto) {
     levelRune(rune, levelsToAdd, budget)
   } // If we have offeringbuyamount === 100000, try to buy max! Fuck you, old Platonic.
   else {
@@ -1044,7 +1096,7 @@ export const generateRunesHTML = () => {
     const runeName = document.createElement('p')
     runeName.className = 'runeTypeElement'
     runeName.setAttribute('i18n', `runes.${key}.name`)
-    runeName.textContent = i18next.t(`runes.${key}.name`)
+    runeName.innerHTML = i18next.t(`runes.${key}.name`)
 
     runesDiv.appendChild(runeName)
 

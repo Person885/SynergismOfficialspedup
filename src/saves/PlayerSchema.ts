@@ -24,6 +24,7 @@ import { padArray, sumContents } from '../Utility'
 
 const decimalSchema = z.custom<DecimalSource>((value) => {
   try {
+    // eslint-disable-next-line no-new
     new Decimal(value)
     return true
   } catch {
@@ -77,16 +78,14 @@ const antsSchema = z.object({
 
       for (const key of Object.keys(record)) {
         const value = record[key]
-        const numKey = Number(key)
-        if (numKey >= 0 && numKey <= LAST_ANT_PRODUCER) {
+        const numKey = Number(key) as AntProducers
+        if (numKey >= AntProducers.Workers && numKey <= LAST_ANT_PRODUCER) {
           result[numKey] = value
         }
       }
 
       for (let ant = AntProducers.Workers; ant <= LAST_ANT_PRODUCER; ant++) {
-        if (!(ant in result)) {
-          result[ant] = emptyAntProducer()
-        }
+        result[ant] ??= emptyAntProducer()
       }
 
       return result
@@ -99,16 +98,14 @@ const antsSchema = z.object({
 
       for (const key of Object.keys(record)) {
         const value = record[key]
-        const numKey = Number(key)
-        if (numKey >= 0 && numKey <= LAST_ANT_PRODUCER) {
+        const numKey = Number(key) as AntProducers
+        if (numKey >= AntProducers.Workers && numKey <= LAST_ANT_PRODUCER) {
           result[numKey] = value
         }
       }
 
       for (let ant = AntProducers.Workers; ant <= LAST_ANT_PRODUCER; ant++) {
-        if (!(ant in result)) {
-          result[ant] = { ...defaultAntMasteries[ant] }
-        }
+        result[ant] ??= { ...defaultAntMasteries[ant] }
       }
 
       return result
@@ -120,8 +117,8 @@ const antsSchema = z.object({
       const result: Record<number, number> = {}
 
       for (const [key, value] of Object.entries(record)) {
-        const numKey = Number(key)
-        if (numKey >= 0 && numKey <= LAST_ANT_UPGRADE) {
+        const numKey = Number(key) as AntUpgrades
+        if (numKey >= AntUpgrades.AntSpeed && numKey <= LAST_ANT_UPGRADE) {
           result[numKey] = value
         }
       }
@@ -171,8 +168,21 @@ const ascendBuildingSchema = z.object({
   multiplier: z.number()
 })
 
+const autoChallengeTimerSchema = z.object({
+  start: z.number(),
+  exit: z.number(),
+  enter: z.number()
+})
+
+const resetToggleModesSchema = z.object({
+  prestige: z.number().default(() => blankSave.resetToggleModes.prestige),
+  transcend: z.number().default(() => blankSave.resetToggleModes.transcend),
+  reincarnation: z.number().default(() => blankSave.resetToggleModes.reincarnation),
+  ascension: z.number().default(() => blankSave.resetToggleModes.ascension)
+})
+
 const singularityUpgradeSchema = (...keys: string[]) => {
-  return z.object<Record<'level' | 'freeLevels' | typeof keys[number], ZodNumber>>({
+  return z.object<Record<typeof keys[number], ZodNumber>>({
     level: z.number(),
     freeLevels: z.number(),
     ...keys.reduce((accum, value) => {
@@ -259,7 +269,7 @@ const ambrosiaUpgradeSchema = z.object({
   blueberriesInvested: z.number().default(0)
 })
 
-export const playerCorruptionSchema = z.object({
+const playerCorruptionSchema = z.object({
   used: optionalCorruptionSchema.transform((value) => {
     return new CorruptionLoadout(value)
   }),
@@ -272,12 +282,12 @@ export const playerCorruptionSchema = z.object({
   showStats: z.boolean()
 }).default(() => JSON.parse(JSON.stringify(blankSave.corruptions)))
 
-export const campaignSchema = z.object({
+const campaignSchema = z.object({
   currentCampaign: z.string().optional(),
   campaigns: z.record(z.string(), z.number()).optional()
 })
 
-export const playerCampaignSchema = campaignSchema.transform((campaignData) => {
+const playerCampaignSchema = campaignSchema.transform((campaignData) => {
   return new CampaignManager(campaignData as ICampaignManagerData)
 }).default(() => JSON.parse(JSON.stringify(blankSave.campaigns)))
 
@@ -616,12 +626,20 @@ export const playerSchema = z.object({
   fastesttranscend: z.number(),
   fastestreincarnate: z.number(),
 
-  resettoggle1: z.number().default(() => blankSave.resettoggle1),
-  resettoggle2: z.number().default(() => blankSave.resettoggle2),
-  resettoggle3: z.number().default(() => blankSave.resettoggle3),
-  resettoggle4: z.number().default(() => blankSave.resettoggle4),
+  resetToggleModes: resetToggleModesSchema.default(() => deepClone()(blankSave.resetToggleModes)),
 
-  tesseractAutoBuyerToggle: z.number().default(() => blankSave.tesseractAutoBuyerToggle),
+  resettoggle1: z.number().optional(),
+  resettoggle2: z.number().optional(),
+  resettoggle3: z.number().optional(),
+  resettoggle4: z.number().optional(),
+
+  tesseractAutoBuyerToggle: z.union([z.number(), z.boolean()]).transform((value) => {
+    // Migrate old number values: 0 or 2 = OFF (false), 1 = ON (true)
+    if (typeof value === 'number') {
+      return value === 1
+    }
+    return value
+  }).default(() => blankSave.tesseractAutoBuyerToggle),
   tesseractAutoBuyerAmount: z.number().default(() => blankSave.tesseractAutoBuyerAmount),
 
   coinbuyamount: buyAmount,
@@ -745,14 +763,14 @@ export const playerSchema = z.object({
   wowPlatonicCubes: z.number().default(() => Number(blankSave.wowPlatonicCubes)).transform((cubes) =>
     new WowPlatonicCubes(cubes)
   ),
-  saveOfferingToggle: z.boolean().default(() => blankSave.saveOfferingToggle),
+  maxPlatToggle: z.boolean().default(() => blankSave.maxPlatToggle),
   wowAbyssals: z.number().default(() => blankSave.wowAbyssals),
   wowOcteracts: z.number().default(() => blankSave.wowOcteracts),
   totalWowOcteracts: z.number().default(() => blankSave.totalWowOcteracts),
   cubeBlessings: z.record(z.string(), z.number()).transform((obj) => {
     const sum = sumContents(Object.values(obj))
     if (!isFinite(sum) || sum > 1e300) {
-      const obj: typeof blankSave.cubeBlessings = {
+      return {
         accelerator: 2e299,
         multiplier: 2e299,
         offering: 1e299,
@@ -763,8 +781,7 @@ export const playerSchema = z.object({
         antELO: 5e298,
         talismanBonus: 5e298,
         globalSpeed: 5e298
-      }
-      return obj
+      } satisfies typeof blankSave.cubeBlessings
     }
     return obj
   }).default(() => ({ ...blankSave.cubeBlessings })),
@@ -798,7 +815,14 @@ export const playerSchema = z.object({
 
   ascendShards: decimalSchema.default(() => deepClone()(blankSave.ascendShards)),
   autoAscend: z.boolean().default(() => blankSave.autoAscend),
-  autoAscendMode: z.string().default(() => blankSave.autoAscendMode),
+  autoAscendMode: z.union([
+    z.string().transform((str) => {
+      if (str === 'c10Completions') return 0
+      else if (str === 'realAscensionTime') return 1
+      else return 0
+    }),
+    z.number()
+  ]).default(() => blankSave.autoAscendMode),
   autoAscendThreshold: z.number().default(() => blankSave.autoAscendThreshold),
   autoOpenCubes: z.boolean().default(() => blankSave.autoOpenCubes),
   openCubes: z.number().default(() => blankSave.openCubes),
@@ -839,7 +863,14 @@ export const playerSchema = z.object({
   autoChallengeIndex: z.number().default(() => blankSave.autoChallengeIndex),
   autoChallengeToggles: z.boolean().array().default(() => [...blankSave.autoChallengeToggles]),
   autoChallengeStartExponent: z.number().default(() => blankSave.autoChallengeStartExponent),
-  autoChallengeTimer: z.record(z.string(), z.number()).default(() => ({ ...blankSave.autoChallengeTimer })),
+  autoChallengeTimer: autoChallengeTimerSchema.transform((times) => {
+    // Enforce minimum of 0.1s on old savefiles
+    return {
+      start: Math.max(0.1, times.start),
+      exit: Math.max(0.1, times.exit),
+      enter: Math.max(0.1, times.enter)
+    }
+  }).default(() => ({ ...blankSave.autoChallengeTimer })),
 
   runeBlessingLevels: z.number().array().optional(),
   runeSpiritLevels: z.number().array().optional(),
@@ -962,7 +993,6 @@ export const playerSchema = z.object({
               singularityRequirement: singularityChallengeData[k].singularityRequirement,
               scalingrewardcount: singularityChallengeData[k].scalingrewardcount,
               uniquerewardcount: singularityChallengeData[k].uniquerewardcount,
-              effect: singularityChallengeData[k].effect,
               alternateDescription: singularityChallengeData[k].alternateDescription
             }, k)
           ]
@@ -975,8 +1005,8 @@ export const playerSchema = z.object({
   lifetimeAmbrosia: z.number().default(() => blankSave.lifetimeAmbrosia),
   ambrosiaRNG: z.number().default(() => blankSave.ambrosiaRNG),
   blueberryTime: z.number().default(() => blankSave.blueberryTime),
-  visitedAmbrosiaSubtab: z.boolean().default(() => blankSave.visitedAmbrosiaSubtab),
-  visitedAmbrosiaSubtabRed: z.boolean().default(() => blankSave.visitedAmbrosiaSubtabRed),
+  visitedAmbrosiaSubtab: z.boolean().optional(),
+  visitedAmbrosiaSubtabRed: z.boolean().optional(),
   spentBlueberries: z.number().default(() => blankSave.spentBlueberries),
   // TODO: is this right?
   blueberryUpgrades: z.record(z.string(), singularityUpgradeSchema('blueberriesInvested', 'ambrosiaInvested'))
@@ -1011,5 +1041,9 @@ export const playerSchema = z.object({
 
   seed: z.number().array().default(() => blankSave.seed)
     .transform((value) => arrayExtend(value, 'seed'))
-    .refine((value) => value.every((seed) => seed > Date.parse('2020-01-01T00:00:00Z') && seed < Date.now() + 1000))
+    .refine((value) => value.every((seed) => seed > Date.parse('2020-01-01T00:00:00Z') && seed < Date.now() + 1000)),
+
+  stats: z.object({
+    totalAddCodesUsed: z.number()
+  }).default(() => deepClone()(blankSave.stats))
 })

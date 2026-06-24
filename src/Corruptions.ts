@@ -6,6 +6,7 @@ import { getOcteractUpgradeEffect } from './Octeracts'
 import { PCoinUpgradeEffects } from './PseudoCoinUpgrades'
 import { getRuneEffects } from './Runes'
 import { getGQUpgradeEffect } from './singularity'
+import { getSingularityChallengeEffect } from './SingularityChallenges'
 import { format, player } from './Synergism'
 import { getTalismanEffects } from './Talismans'
 import { IconSets } from './Themes'
@@ -14,7 +15,7 @@ import { Alert, Notification, Prompt } from './UpdateHTML'
 import { getElementById, productContents, sumContents, validateNonnegativeInteger } from './Utility'
 import { Globals as G } from './Variables'
 
-export enum CorruptionIndices {
+enum CorruptionIndices {
   'viscosity' = 0,
   'dilation' = 1,
   'hyperchallenge' = 2,
@@ -103,7 +104,7 @@ export class CorruptionLoadout {
       const corrKey = corr as keyof Corruptions
       if (
         player.challengecompletions[corrChallengeMinimum(corrKey)] === 0
-        && !getGQUpgradeEffect('platonicTau')
+        && !getGQUpgradeEffect('platonicTau', 'unlocked')
       ) {
         this.setLevel(corrKey, 0)
       }
@@ -130,16 +131,11 @@ export class CorruptionLoadout {
   }
 
   public calculateIndividualRawMultiplier (corr: keyof Corruptions) {
-    let bonusVal = getGQUpgradeEffect('advancedPack')
-      ? 0.33
-      : 0
-    bonusVal += +player.singularityChallenges.oneChallengeCap.rewards.corrScoreIncrease
+    let bonusVal = getGQUpgradeEffect('advancedPack', 'corruptionScoreIncrease')
+    bonusVal += getSingularityChallengeEffect('oneChallengeCap', 'corrScoreIncrease')
     bonusVal += 0.3 * player.cubeUpgrades[74]
 
-    let bonusMult = 1
-    if (this.#levels[corr] >= 14 && getGQUpgradeEffect('masterPack')) {
-      bonusMult *= 1.1
-    }
+    const bonusMult = 1
 
     // player.platonicUpgrades[17] is the 17th platonic upgrade, known usually as P4x2, makes
     // Exponent 3 + 0.04 * level if the corr is viscosity and it is set at least level 10.
@@ -246,10 +242,10 @@ export class CorruptionLoadout {
   }
 
   get bonusLevels () {
-    let bonusLevel = getGQUpgradeEffect('corruptionFifteen')
-    bonusLevel += +player.singularityChallenges.oneChallengeCap.rewards.freeCorruptionLevel
+    let bonusLevel = getGQUpgradeEffect('corruptionFifteen', 'freeCorruptionLevel')
+    bonusLevel += getSingularityChallengeEffect('oneChallengeCap', 'freeCorruptionLevel')
     bonusLevel += getTalismanEffects('cookieGrandma').freeCorruptionLevel
-    bonusLevel += getRuneEffects('finiteDescent').corruptionFreeLevels
+    bonusLevel += getRuneEffects('finiteDescent', 'corruptionFreeLevels')
     return bonusLevel
   }
 
@@ -295,8 +291,8 @@ export class CorruptionLoadout {
     this.updateCorruptionScoreMult()
   }
 
-  resetCorruptions () {
-    if (player.currentChallenge.ascension !== 15 && player.campaigns.currentCampaign === undefined) {
+  resetCorruptions (nextLoadout = false) {
+    if (player.currentChallenge.ascension !== 15 && player.campaigns.currentCampaign === undefined || nextLoadout) {
       for (const corr in this.#levels) {
         const corrKey = corr as keyof Corruptions
         this.setLevel(corrKey, 0)
@@ -420,14 +416,14 @@ export const maxCorruptionLevel = () => {
   }
 
   // Overrides everything above.
-  if (getGQUpgradeEffect('platonicTau')) {
+  if (getGQUpgradeEffect('platonicTau', 'unlocked')) {
     max = Math.max(13, max)
   }
 
-  if (getGQUpgradeEffect('corruptionFourteen')) {
+  if (getGQUpgradeEffect('corruptionFourteen', 'unlocked')) {
     max += 1
   }
-  max += getOcteractUpgradeEffect('octeractCorruption')
+  max += getOcteractUpgradeEffect('octeractCorruption', 'corruptionLevelCapIncrease')
 
   return max
 }
@@ -520,8 +516,8 @@ export const corruptionButtonsAdd = () => {
     const row = rows[i]
     const key = keys[i] as keyof Corruptions
     // Delete rows that already exist
-    for (let i = row.children.length - 1; i >= 1; i--) {
-      row.children[i].remove()
+    for (let j = row.children.length - 1; j >= 1; j--) {
+      row.children[j].remove()
     }
 
     const icon = document.createElement('img')
@@ -529,7 +525,7 @@ export const corruptionButtonsAdd = () => {
     icon.src = `Pictures/${IconSets[player.iconSet][0]}${corrIcons[key]}`
     icon.addEventListener('click', () => corruptionDisplay(key))
     icon.loading = 'lazy'
-    icon.title = `${i18next.t(`corruptions.names.${key}`)}`
+    icon.title = i18next.t(`corruptions.names.${key}`)
     row.appendChild(icon)
 
     const p = document.createElement('p')
@@ -594,7 +590,7 @@ export const corruptionLoadoutTableCreate = () => {
 
   // Use the default name 'next'
   const nextCell = nextRow.insertCell()
-  nextCell.className = `test${'Title'}`
+  nextCell.className = `testTitle`
   nextCell.textContent = i18next.t('corruptions.loadoutTable.next')
   nextCell.addEventListener('click', () => void corruptionLoadoutGetExport())
   nextCell.classList.add('corrLoadoutName')
@@ -622,7 +618,7 @@ export const corruptionLoadoutTableCreate = () => {
   const zeroBtn = document.createElement('button')
   zeroBtn.className = 'corrLoad'
   zeroBtn.textContent = i18next.t('corruptions.loadoutTable.zero')
-  zeroBtn.addEventListener('click', () => player.corruptions.next.resetCorruptions())
+  zeroBtn.addEventListener('click', () => player.corruptions.next.resetCorruptions(true))
   zeroCell.appendChild(zeroBtn)
   zeroCell.title = i18next.t('corruptions.loadoutTable.zeroTitle')
 
@@ -635,7 +631,7 @@ export const corruptionLoadoutTableCreate = () => {
     const row = table.insertRow()
     // Title Cell
     const titleCell = row.insertCell()
-    titleCell.className = `test${'Title'}`
+    titleCell.className = `testTitle`
     titleCell.title = i18next.t('corruptions.loadoutTable.otherRowTitle', { value: i + 1 })
     for (const corr in corrLoadout) {
       const corrKey = corr as keyof Corruptions
@@ -682,7 +678,7 @@ export const corruptionLoadoutTableUpdate = (updateNext = false, updateRow = 0) 
   }
 }
 
-export const corruptionSaveLoadout = (loadoutNum: number) => {
+const corruptionSaveLoadout = (loadoutNum: number) => {
   const buildToSave = player.corruptions.next.loadout
   player.corruptions.saves.saves[loadoutNum].loadout.setCorruptionLevelsWithChallengeRequirement(buildToSave)
   corruptionLoadoutTableUpdate(false, loadoutNum + 1)
@@ -728,7 +724,7 @@ async function importCorruptionsPrompt () {
 
 async function corruptionLoadoutGetNewName (loadout = 0) {
   const maxChars = 9
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: I use control characters in my regex for fun!
+  // eslint-disable-next-line no-control-regex
   const regex = /^[\x00-\xFF]*$/
   const renamePrompt = await Prompt(
     i18next.t('corruptions.corruptionLoadoutName.loadoutPrompt', { loadNum: loadout + 1, maxChars })
@@ -756,7 +752,7 @@ export const updateCorruptionLoadoutNames = () => {
   const totalSlots = 8 + PCoinUpgradeEffects.CORRUPTION_LOADOUT_SLOT_QOL
   for (let i = 0; i < totalSlots; i++) {
     const cells = rows[i + 2].cells // start changes on 2nd row
-    if (cells[0].textContent!.length === 0) { // first time setup
+    if (cells[0].textContent.length === 0) { // first time setup
       cells[0].addEventListener('click', () => void corruptionLoadoutGetNewName(i)) // get name function handles -1 for array
       cells[0].classList.add('corrLoadoutName')
     }
@@ -791,29 +787,31 @@ export const revealCorruptions = () => {
   const c13Unlocks = document.getElementsByClassName('chal13Corruption') as HTMLCollectionOf<HTMLElement>
   const c14Unlocks = document.getElementsByClassName('chal14Corruption') as HTMLCollectionOf<HTMLElement>
 
-  if (player.challengecompletions[11] > 0 || getGQUpgradeEffect('platonicTau')) {
+  const tauPurchased = getGQUpgradeEffect('platonicTau', 'unlocked')
+
+  if (player.challengecompletions[11] > 0 || tauPurchased) {
     for (let i = 0; i < c11Unlocks.length; i++) {
       c11Unlocks[i].style.display = 'flex'
     }
   }
-  if (player.challengecompletions[12] > 0 || getGQUpgradeEffect('platonicTau')) {
+  if (player.challengecompletions[12] > 0 || tauPurchased) {
     for (let i = 0; i < c12Unlocks.length; i++) {
       c12Unlocks[i].style.display = 'flex'
     }
   }
-  if (player.challengecompletions[13] > 0 || getGQUpgradeEffect('platonicTau')) {
+  if (player.challengecompletions[13] > 0 || tauPurchased) {
     for (let i = 0; i < c13Unlocks.length; i++) {
       c13Unlocks[i].style.display = 'flex'
     }
   }
-  if (player.challengecompletions[14] > 0 || getGQUpgradeEffect('platonicTau')) {
+  if (player.challengecompletions[14] > 0 || tauPurchased) {
     for (let i = 0; i < c14Unlocks.length; i++) {
       c14Unlocks[i].style.display = 'flex'
     }
   }
 }
 
-export function corrChallengeMinimum (corr: keyof Corruptions): number {
+function corrChallengeMinimum (corr: keyof Corruptions): number {
   switch (corr) {
     case 'viscosity':
       return 11

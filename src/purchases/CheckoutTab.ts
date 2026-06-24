@@ -1,9 +1,18 @@
 import { type FUNDING_SOURCE, loadScript } from '@paypal/paypal-js'
-import { prod } from '../Config'
-import { Alert, Confirm, Notification } from '../UpdateHTML'
-import { memoize } from '../Utility'
+import i18next from 'i18next'
+import { isSynergismCC, platform, prod } from '../Config'
+import { Alert, Notification } from '../UpdateHTML'
+import { assert, memoize } from '../Utility'
 import { products, subscriptionProducts } from './CartTab'
-import { addToCart, clearCart, getPrice, getProductsInCart, getQuantity, removeFromCart } from './CartUtil'
+import {
+  addToCart,
+  calculateGrossPrice,
+  clearCart,
+  getPrice,
+  getProductsInCart,
+  getQuantity,
+  removeFromCart
+} from './CartUtil'
 import { initializePayPal_Subscription } from './SubscriptionsSubtab'
 import { updatePseudoCoins } from './UpgradesSubtab'
 
@@ -22,7 +31,7 @@ const formatter = Intl.NumberFormat('en-US', {
   currency: 'USD'
 })
 
-export const initializeCheckoutTab = memoize(() => {
+const initializeCheckoutTab = memoize(() => {
   itemList.insertAdjacentHTML(
     'afterend',
     products.map((product) => (`
@@ -68,15 +77,6 @@ export const initializeCheckoutTab = memoize(() => {
         : 'https://synergism.cc/stripe/create-checkout-session'
     } else if (e.target === checkoutNowPayments) {
       url = 'https://synergism.cc/now-payments/checkout'
-
-      const confirmed = await Confirm(
-        'NowPayments is experimental and may have issues. The minimum amount depends on the crypto you choose to pay with. Do you want to continue?'
-      )
-
-      if (!confirmed) {
-        reset()
-        return
-      }
     } else {
       Notification('You clicked on something that I don\'t know.')
       reset()
@@ -94,18 +94,67 @@ export const initializeCheckoutTab = memoize(() => {
           Notification(json.error)
         }
       })
+      .catch((err: Error) => {
+        console.error(`Error checking out (${url})`, err)
+
+        if (isSynergismCC) {
+          Alert(i18next.t('pseudoCoins.error.checkoutGeneric', { error: err.message }))
+        } else {
+          Alert(i18next.t('pseudoCoins.error.checkoutNotSynergismCC'))
+        }
+      })
       .finally(reset)
   }
 
-  checkoutStripe?.addEventListener('click', submitCheckout)
-  checkoutNowPayments?.addEventListener('click', submitCheckout)
+  async function submitCheckoutSteam (_e: MouseEvent) {
+    const { submitSteamMicroTxn } = await import('../steam/microtxn')
+
+    const fd = new FormData()
+
+    for (const product of getProductsInCart()) {
+      fd.set(product.id, `${product.quantity}`)
+    }
+
+    fd.set('tosAgree', radioTOSAgree.checked ? 'on' : 'off')
+
+    const success = await submitSteamMicroTxn(fd)
+
+    if (success) {
+      Notification('Transaction completed successfully!')
+      clearCart()
+      updateItemList()
+      updateTotalPriceInCart()
+      exponentialPseudoCoinBalanceCheck()
+    }
+  }
 
   // Remove rainbow border highlight when TOS is clicked
   radioTOSAgree.addEventListener('change', () => {
     tosSection.classList.remove('rainbow-border-highlight')
   })
 
-  initializePayPal_OneTime('#checkout-paypal')
+  if (platform !== 'steam') {
+    checkoutStripe?.addEventListener('click', submitCheckout)
+    checkoutNowPayments?.addEventListener('click', submitCheckout)
+
+    initializePayPal_OneTime('#checkout-paypal')
+  } else {
+    const checkoutButtonsContainer = tab.querySelector('#checkout-buttons')!
+
+    // Hide Stripe/PayPal/NowPayments checkout buttons
+    checkoutButtonsContainer.querySelectorAll('*').forEach((el) => el.classList.add('none'))
+
+    // Add Steam checkout button
+    const checkoutSteam = document.createElement('button')
+    checkoutSteam.id = 'checkout-steam'
+    checkoutSteam.type = 'submit'
+    checkoutSteam.textContent = 'Checkout with Steam'
+    checkoutSteam.addEventListener('click', (ev) => {
+      checkoutSteam.disabled = true
+      submitCheckoutSteam(ev).finally(() => checkoutSteam.disabled = false)
+    })
+    checkoutButtonsContainer.appendChild(checkoutSteam)
+  }
 })
 
 function addItem (e: MouseEvent) {
@@ -181,13 +230,15 @@ export const clearCheckoutTab = () => {
 }
 
 const updateTotalPriceInCart = () => {
-  totalCost!.textContent = `${formatter.format(getPrice() / 100)} USD`
+  totalCost!.textContent = `${formatter.format(calculateGrossPrice(getPrice() / 100))} USD`
 }
 
 /**
  * https://stackoverflow.com/a/69024269
  */
 async function initializePayPal_OneTime (selector: string | HTMLElement) {
+  assert(platform !== 'steam', 'Cannot use PayPal on steam')
+
   const paypal = await loadScript({
     clientId: 'AS1HYTVcH3Kqt7IVgx7DkjgG8lPMZ5kyPWamSBNEowJ-AJPpANNTJKkB_mF0C4NmQxFuWQ9azGbqH2Gr',
     disableFunding: ['paylater', 'credit', 'card'] satisfies FUNDING_SOURCE[],
@@ -301,7 +352,12 @@ async function initializePayPal_OneTime (selector: string | HTMLElement) {
         message.push(`${key}: ${value}`)
       }
 
-      Notification(`An error with PayPal happened. More info in console. ${message.join(', ')}`)
+      if (isSynergismCC) {
+        Notification(i18next.t('pseudoCoins.error.paypalGeneric', { error: message.join(', ') }))
+      } else {
+        Notification(i18next.t('pseudoCoins.error.paypalNotSynergismCC'))
+      }
+
       console.log({ error })
     },
 
@@ -314,15 +370,16 @@ async function initializePayPal_OneTime (selector: string | HTMLElement) {
 const sleep = (delay: number) => new Promise((r) => setTimeout(r, delay))
 
 async function exponentialPseudoCoinBalanceCheck () {
-  const delays = [0, 30_000, 60_000, 120_000, 180_000, 240_000, 300_000]
-  const lastCoinAmount = 0
+  const delays = [15_000, 30_000, 60_000, 120_000, 180_000, 240_000, 300_000]
+  const lastCoinAmount = await updatePseudoCoins()
 
+  /* eslint-disable no-await-in-loop */
   for (const delay of delays) {
     await sleep(delay)
-    const coins = await updatePseudoCoins()
 
-    if (lastCoinAmount !== coins) {
+    if (lastCoinAmount !== await updatePseudoCoins()) {
       break
     }
   }
+  /* eslint-enable no-await-in-loop */
 }

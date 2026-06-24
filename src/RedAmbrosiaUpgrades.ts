@@ -1,5 +1,6 @@
 import i18next from 'i18next'
 import { DOMCacheGetOrSet } from './Cache/DOM'
+import { calculateRedAmbrosiaCubes, calculateRedAmbrosiaObtainium, calculateRedAmbrosiaOffering } from './Calculate'
 import { format, formatAsPercentIncrease, player } from './Synergism'
 import { Alert, Prompt } from './UpdateHTML'
 import { isMobile } from './Utility'
@@ -18,9 +19,9 @@ type RedAmbrosiaUpgradeRewards = {
   regularLuck: { ambrosiaLuck: number }
   redGenerationSpeed: { redAmbrosiaGenerationSpeed: number }
   redLuck: { redAmbrosiaLuck: number }
-  redAmbrosiaCube: { unlockedRedAmbrosiaCube: number }
-  redAmbrosiaObtainium: { unlockRedAmbrosiaObtainium: number }
-  redAmbrosiaOffering: { unlockRedAmbrosiaOffering: number }
+  redAmbrosiaCube: { unlockedRedAmbrosiaCube: boolean }
+  redAmbrosiaObtainium: { unlockRedAmbrosiaObtainium: boolean }
+  redAmbrosiaOffering: { unlockRedAmbrosiaOffering: boolean }
   redAmbrosiaCubeImprover: { extraExponent: number }
   viscount: { roleUnlock: boolean; quarkBonus: number; luckBonus: number; redLuckBonus: number }
   infiniteShopUpgrades: { freeLevels: number }
@@ -29,11 +30,16 @@ type RedAmbrosiaUpgradeRewards = {
   blueberryGenerationSpeed2: { blueberryGenerationSpeed: number }
   salvageYinYang: { positiveSalvage: number; negativeSalvage: number }
   blueberries: { blueberries: number }
+  redAmbrosiaFreeAccumulator: { freeAccumulatorLevels: number; freeAccumulatorLevelCapIncrease: number }
+  freeOfferingUpgrades: { levels: number }
+  freeObtainiumUpgrades: { levels: number }
+  freeCubeUpgrades: { levels: number }
+  freeSpeedUpgrades: { levels: number }
 }
 
 export type RedAmbrosiaNames = keyof RedAmbrosiaUpgradeRewards
 
-export interface RedAmbrosiaUpgrade<T extends RedAmbrosiaNames> {
+interface RedAmbrosiaUpgrade<T extends RedAmbrosiaNames, K extends keyof RedAmbrosiaUpgradeRewards[T]> {
   name: () => string
   description: () => string
   level: number
@@ -41,27 +47,31 @@ export interface RedAmbrosiaUpgrade<T extends RedAmbrosiaNames> {
   costPerLevel: number
   redAmbrosiaInvested: number
   costFormula: (level: number, baseCost: number) => number
-  effects: (n: number) => RedAmbrosiaUpgradeRewards[T]
+  effects: (n: number, key: K) => RedAmbrosiaUpgradeRewards[T][K]
   effectsDescription: (n: number) => string
 }
 
-export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<K> } = {
+const blueberryCostValues = [100_000, 1_400_000, 3_000_000, 3_250_000, 3_500_000]
+const redAmbrosiaFreeAccumulatorValues = [100, 400, 1_000, 3_000, 10_000, 25_000, 75_000, 150_000, 400_000, 1_000_000]
+const freeOfferingUpgradesValues = [1_000, 3_000, 9_000, 27_000, 81_000]
+const freeObtainiumUpgradesValues = [1_500, 4_500, 13_500, 40_500, 121_500]
+const freeCubeUpgradesValues = [10_000, 30_000, 90_000, 270_000, 810_000]
+const freeSpeedUpgradesValues = [15_000, 45_000, 135_000, 405_000, 1_215_000]
+
+export const redAmbrosiaUpgrades: {
+  [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<K, keyof RedAmbrosiaUpgradeRewards[K]>
+} = {
   tutorial: {
     level: 0,
     redAmbrosiaInvested: 0,
-    costFormula: (level: number, baseCost: number) => {
-      return baseCost + 0 * level // Level has no effect.
+    costFormula: (_level: number, baseCost: number) => {
+      return baseCost // Level has no effect.
     },
     effects: (n: number) => {
-      const val = Math.pow(1.01, n)
-      return {
-        cubeMult: val,
-        obtainiumMult: val,
-        offeringMult: val
-      }
+      return Math.pow(1.01, n) // It's all the same for each key
     },
-    effectsDescription: (n: number) => {
-      const val = Math.pow(1.01, n)
+    effectsDescription: (_n: number) => {
+      const val = getRedAmbrosiaUpgradeEffects('tutorial', 'cubeMult')
       return i18next.t('redAmbrosia.data.tutorial.effect', {
         amount: formatAsPercentIncrease(val)
       })
@@ -78,9 +88,7 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost * Math.pow(2, level)
     },
     effects: (n: number) => {
-      return {
-        conversionImprovement: -n
-      }
+      return -n // conversionImprovement
     },
     effectsDescription: (n: number) => {
       return i18next.t('redAmbrosia.data.conversionImprovement1.effect', { amount: n })
@@ -97,9 +105,7 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost * Math.pow(4, level)
     },
     effects: (n: number) => {
-      return {
-        conversionImprovement: -n
-      }
+      return -n // conversionImprovement
     },
     effectsDescription: (n: number) => {
       return i18next.t('redAmbrosia.data.conversionImprovement2.effect', { amount: n })
@@ -116,9 +122,7 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost * Math.pow(10, level)
     },
     effects: (n: number) => {
-      return {
-        conversionImprovement: -n
-      }
+      return -n // conversionImprovement
     },
     effectsDescription: (n: number) => {
       return i18next.t('redAmbrosia.data.conversionImprovement3.effect', { amount: n })
@@ -135,9 +139,7 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost + level
     },
     effects: (n: number) => {
-      return {
-        freeLevels: n
-      }
+      return n // freeLevels
     },
     effectsDescription: (n: number) => {
       return i18next.t('redAmbrosia.data.freeTutorialLevels.effect', { amount: n })
@@ -154,9 +156,7 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost * Math.pow(2, level)
     },
     effects: (n: number) => {
-      return {
-        freeLevels: n
-      }
+      return n // freeLevels
     },
     effectsDescription: (n: number) => {
       return i18next.t('redAmbrosia.data.freeLevelsRow2.effect', { amount: n })
@@ -173,9 +173,7 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost * Math.pow(2, level)
     },
     effects: (n: number) => {
-      return {
-        freeLevels: n
-      }
+      return n // freeLevels
     },
     effectsDescription: (n: number) => {
       return i18next.t('redAmbrosia.data.freeLevelsRow3.effect', { amount: n })
@@ -192,9 +190,7 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost * Math.pow(2, level)
     },
     effects: (n: number) => {
-      return {
-        freeLevels: n
-      }
+      return n // freeLevels
     },
     effectsDescription: (n: number) => {
       return i18next.t('redAmbrosia.data.freeLevelsRow4.effect', { amount: n })
@@ -211,9 +207,7 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost * Math.pow(2, level)
     },
     effects: (n: number) => {
-      return {
-        freeLevels: n
-      }
+      return n // freeLevels
     },
     effectsDescription: (n: number) => {
       return i18next.t('redAmbrosia.data.freeLevelsRow5.effect', { amount: n })
@@ -230,13 +224,10 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost * (level + 1)
     },
     effects: (n: number) => {
-      const val = 1 + n / 500
-      return {
-        blueberryGenerationSpeed: val
-      }
+      return 1 + n / 500 // blueberryGenerationSpeed
     },
-    effectsDescription: (n: number) => {
-      const val = 1 + n / 500
+    effectsDescription: (_n: number) => {
+      const val = getRedAmbrosiaUpgradeEffects('blueberryGenerationSpeed', 'blueberryGenerationSpeed')
       return i18next.t('redAmbrosia.data.blueberryGenerationSpeed.effect', { amount: formatAsPercentIncrease(val) })
     },
     maxLevel: 100,
@@ -251,13 +242,10 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost * (level + 1)
     },
     effects: (n: number) => {
-      const val = 2 * n
-      return {
-        ambrosiaLuck: val
-      }
+      return 2 * n // ambrosiaLuck
     },
-    effectsDescription: (n: number) => {
-      const val = 2 * n
+    effectsDescription: (_n: number) => {
+      const val = getRedAmbrosiaUpgradeEffects('regularLuck', 'ambrosiaLuck')
       return i18next.t('redAmbrosia.data.regularLuck.effect', { amount: val })
     },
     maxLevel: 100,
@@ -272,13 +260,10 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost * (level + 1)
     },
     effects: (n: number) => {
-      const val = 1 + 3 * n / 1000
-      return {
-        redAmbrosiaGenerationSpeed: val
-      }
+      return 1 + 3 * n / 1000 // redAmbrosiaGenerationSpeed
     },
-    effectsDescription: (n: number) => {
-      const val = 1 + 3 * n / 1000
+    effectsDescription: (_n: number) => {
+      const val = getRedAmbrosiaUpgradeEffects('redGenerationSpeed', 'redAmbrosiaGenerationSpeed')
       return i18next.t('redAmbrosia.data.redGenerationSpeed.effect', { amount: formatAsPercentIncrease(val) })
     },
     maxLevel: 100,
@@ -293,13 +278,10 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost * (level + 1)
     },
     effects: (n: number) => {
-      const val = n
-      return {
-        redAmbrosiaLuck: val
-      }
+      return n // redAmbrosiaLuck
     },
-    effectsDescription: (n: number) => {
-      const val = n
+    effectsDescription: (_n: number) => {
+      const val = getRedAmbrosiaUpgradeEffects('redLuck', 'redAmbrosiaLuck')
       return i18next.t('redAmbrosia.data.redLuck.effect', { amount: val })
     },
     maxLevel: 100,
@@ -314,16 +296,21 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost * (level + 1)
     },
     effects: (n: number) => {
-      return {
-        unlockedRedAmbrosiaCube: n
-      }
+      return n > 0
     },
     effectsDescription: (n: number) => {
-      const exponent = 0.4 + getRedAmbrosiaUpgradeEffects('redAmbrosiaCubeImprover').extraExponent
-      return i18next.t('redAmbrosia.data.redAmbrosiaCube.effect', {
-        amount: n > 0,
-        exponent: format(exponent, 2, true)
-      })
+      const exponent = 0.4 + getRedAmbrosiaUpgradeEffects('redAmbrosiaCubeImprover', 'extraExponent')
+      if (n > 0) {
+        const cubeMult = calculateRedAmbrosiaCubes()
+        return i18next.t('redAmbrosia.data.redAmbrosiaCube.effectEnabled', {
+          exponent: format(exponent, 2, true),
+          amount: formatAsPercentIncrease(cubeMult, 2)
+        })
+      } else {
+        return i18next.t('redAmbrosia.data.redAmbrosiaCube.effect', {
+          exponent: format(exponent, 2, true)
+        })
+      }
     },
     maxLevel: 1,
     costPerLevel: 500,
@@ -337,12 +324,17 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost * (level + 1)
     },
     effects: (n: number) => {
-      return {
-        unlockRedAmbrosiaObtainium: n
-      }
+      return n > 0 // unlockRedAmbrosiaObtainium
     },
     effectsDescription: (n: number) => {
-      return i18next.t('redAmbrosia.data.redAmbrosiaObtainium.effect', { amount: n > 0 })
+      if (n > 0) {
+        const obtainiumMult = calculateRedAmbrosiaObtainium()
+        return i18next.t('redAmbrosia.data.redAmbrosiaObtainium.effectEnabled', {
+          amount: formatAsPercentIncrease(obtainiumMult, 2)
+        })
+      } else {
+        return i18next.t('redAmbrosia.data.redAmbrosiaObtainium.effect')
+      }
     },
     maxLevel: 1,
     costPerLevel: 1250,
@@ -356,12 +348,16 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost * (level + 1)
     },
     effects: (n: number) => {
-      return {
-        unlockRedAmbrosiaOffering: n
-      }
+      return n > 0 // unlockRedAmbrosiaOffering
     },
     effectsDescription: (n: number) => {
-      return i18next.t('redAmbrosia.data.redAmbrosiaOffering.effect', { amount: n > 0 })
+      if (n > 0) {
+        const offeringMult = calculateRedAmbrosiaOffering()
+        return i18next.t('redAmbrosia.data.redAmbrosiaOffering.effectEnabled', {
+          amount: formatAsPercentIncrease(offeringMult, 2)
+        })
+      }
+      return i18next.t('redAmbrosia.data.redAmbrosiaOffering.effect')
     },
     maxLevel: 1,
     costPerLevel: 4000,
@@ -375,14 +371,13 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost * (level + 1)
     },
     effects: (n: number) => {
-      const val = 0.01 * n
-      return {
-        extraExponent: val
-      }
+      return 0.01 * n // extraExponent
     },
-    effectsDescription: (n: number) => {
-      const val = 0.01 * n
-      return i18next.t('redAmbrosia.data.redAmbrosiaCubeImprover.effect', { newExponent: format(0.4 + val, 2, true) })
+    effectsDescription: (_n: number) => {
+      const extraExponent = getRedAmbrosiaUpgradeEffects('redAmbrosiaCubeImprover', 'extraExponent')
+      return i18next.t('redAmbrosia.data.redAmbrosiaCubeImprover.effect', {
+        newExponent: format(0.4 + extraExponent, 2, true)
+      })
     },
     maxLevel: 20,
     costPerLevel: 100,
@@ -395,12 +390,15 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
     costFormula: (level: number, baseCost: number) => {
       return baseCost * (level + 1)
     },
-    effects: (n: number) => {
-      return {
-        roleUnlock: n > 0,
-        quarkBonus: 1 + 0.1 * n,
-        luckBonus: 125 * n,
-        redLuckBonus: 25 * n
+    effects: (n, key) => {
+      if (key === 'roleUnlock') {
+        return n > 0
+      } else if (key === 'quarkBonus') {
+        return 1 + 0.1 * n
+      } else if (key === 'luckBonus') {
+        return 125 * n
+      } else {
+        return 25 * n // redLuckBonus
       }
     },
     effectsDescription: (n: number) => {
@@ -418,9 +416,7 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
       return baseCost + 100 * level
     },
     effects: (n: number) => {
-      return {
-        freeLevels: n
-      }
+      return n // freeLevels
     },
     effectsDescription: (n: number) => {
       return i18next.t('redAmbrosia.data.infiniteShopUpgrades.effect', { amount: n })
@@ -433,18 +429,20 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
   redAmbrosiaAccelerator: {
     level: 0,
     redAmbrosiaInvested: 0,
-    costFormula: (level: number, baseCost: number) => {
-      return baseCost + level * 0
+    costFormula: (_level: number, baseCost: number) => {
+      return baseCost
     },
     effects: (n: number) => {
-      const val = 0.02 * n + ((n > 0) ? 1 : 0)
-      return {
-        ambrosiaTimePerRedAmbrosia: val
-      }
+      return 0.02 * n + 1 * +(n > 0) // ambrosiaTimePerRedAmbrosia
     },
-    effectsDescription: (n: number) => {
-      const val = 0.02 * n + ((n > 0) ? 1 : 0)
-      return i18next.t('redAmbrosia.data.redAmbrosiaAccelerator.effect', { amount: format(val, 2, true) })
+    effectsDescription: (_n: number) => {
+      const ambrosiaTimePerRedAmbrosia = getRedAmbrosiaUpgradeEffects(
+        'redAmbrosiaAccelerator',
+        'ambrosiaTimePerRedAmbrosia'
+      )
+      return i18next.t('redAmbrosia.data.redAmbrosiaAccelerator.effect', {
+        amount: format(ambrosiaTimePerRedAmbrosia, 2, true)
+      })
     },
     maxLevel: 100,
     costPerLevel: 1000,
@@ -454,18 +452,15 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
   regularLuck2: {
     level: 0,
     redAmbrosiaInvested: 0,
-    costFormula: (level: number, baseCost: number) => {
-      return baseCost + 0 * level
+    costFormula: (_level: number, baseCost: number) => {
+      return baseCost
     },
     effects: (n: number) => {
-      const val = 2 * n
-      return {
-        ambrosiaLuck: val
-      }
+      return 2 * n // ambrosiaLuck
     },
-    effectsDescription: (n: number) => {
-      const val = 2 * n
-      return i18next.t('redAmbrosia.data.regularLuck2.effect', { amount: val })
+    effectsDescription: (_n: number) => {
+      const ambrosiaLuck = getRedAmbrosiaUpgradeEffects('regularLuck2', 'ambrosiaLuck')
+      return i18next.t('redAmbrosia.data.regularLuck2.effect', { amount: ambrosiaLuck })
     },
     maxLevel: 250,
     costPerLevel: 8000,
@@ -475,17 +470,14 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
   blueberryGenerationSpeed2: {
     level: 0,
     redAmbrosiaInvested: 0,
-    costFormula: (level: number, baseCost: number) => {
-      return baseCost + 0 * level
+    costFormula: (_level: number, baseCost: number) => {
+      return baseCost
     },
     effects: (n: number) => {
-      const val = 1 + n / 1000
-      return {
-        blueberryGenerationSpeed: val
-      }
+      return 1 + n / 1000 // blueberryGenerationSpeed
     },
-    effectsDescription: (n: number) => {
-      const val = 1 + n / 1000
+    effectsDescription: (_n: number) => {
+      const val = getRedAmbrosiaUpgradeEffects('blueberryGenerationSpeed2', 'blueberryGenerationSpeed')
       return i18next.t('redAmbrosia.data.blueberryGenerationSpeed2.effect', { amount: formatAsPercentIncrease(val) })
     },
     maxLevel: 250,
@@ -499,16 +491,19 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
     costFormula: (level: number, baseCost: number) => {
       return baseCost * (level + 1)
     },
-    effects: (n: number) => {
-      if (player.singularityChallenges.taxmanLastStand.enabled) {
-        return {
-          positiveSalvage: 0,
-          negativeSalvage: 0
+    effects: (n, key) => {
+      if (key === 'positiveSalvage') {
+        if (player.singularityChallenges.taxmanLastStand.enabled) {
+          return 0
+        } else {
+          return 10 * n
         }
-      }
-      return {
-        positiveSalvage: 10 * n,
-        negativeSalvage: -10 * n
+      } else {
+        if (player.singularityChallenges.taxmanLastStand.enabled) {
+          return 0
+        } else {
+          return -10 * n // negativeSalvage
+        }
       }
     },
     effectsDescription: (n: number) => {
@@ -524,21 +519,112 @@ export const redAmbrosiaUpgrades: { [K in RedAmbrosiaNames]: RedAmbrosiaUpgrade<
     level: 0,
     redAmbrosiaInvested: 0,
     costFormula: (level: number, _baseCost: number) => {
-      const costValue = [100_000, 1_400_000, 3_000_000]
-      return costValue[level] ?? 0
+      return blueberryCostValues[level] ?? 0
     },
     effects: (n: number) => {
-      return {
-        blueberries: n
-      }
+      return n // blueberries
     },
     effectsDescription: (n: number) => {
       return i18next.t('redAmbrosia.data.blueberries.effect', { amount: n })
     },
-    maxLevel: 3,
+    maxLevel: 5,
     costPerLevel: 1e5,
     name: () => i18next.t('redAmbrosia.data.blueberries.name'),
     description: () => i18next.t('redAmbrosia.data.blueberries.description')
+  },
+  redAmbrosiaFreeAccumulator: {
+    level: 0,
+    redAmbrosiaInvested: 0,
+    costFormula: (level: number, _baseCost: number) => {
+      return redAmbrosiaFreeAccumulatorValues[level] ?? 0
+    },
+    effects: (n, key) => {
+      if (key === 'freeAccumulatorLevels') {
+        return n / 1000 + 0.01 * +(n > 0)
+      } else {
+        return 0.1 * n // freeAccumulatorLevelCapIncrease
+      }
+    },
+    effectsDescription: (_n: number) => {
+      const freeLevels = getRedAmbrosiaUpgradeEffects('redAmbrosiaFreeAccumulator', 'freeAccumulatorLevels')
+      const capIncrease = getRedAmbrosiaUpgradeEffects('redAmbrosiaFreeAccumulator', 'freeAccumulatorLevelCapIncrease')
+      return i18next.t('redAmbrosia.data.redAmbrosiaFreeAccumulator.effect', {
+        levels: format(freeLevels, 3, true),
+        cap: format(capIncrease + 1, 1, true)
+      })
+    },
+    maxLevel: 10,
+    costPerLevel: 1,
+    name: () => i18next.t('redAmbrosia.data.redAmbrosiaFreeAccumulator.name'),
+    description: () => i18next.t('redAmbrosia.data.redAmbrosiaFreeAccumulator.description')
+  },
+  freeOfferingUpgrades: {
+    level: 0,
+    redAmbrosiaInvested: 0,
+    costFormula: (level: number, _baseCost: number) => {
+      return freeOfferingUpgradesValues[level] ?? 0
+    },
+    effects: (n: number) => {
+      return n // levels
+    },
+    effectsDescription: (n: number) => {
+      return i18next.t('redAmbrosia.data.freeOfferingUpgrades.effect', { amount: n })
+    },
+    maxLevel: 5,
+    costPerLevel: 1,
+    name: () => i18next.t('redAmbrosia.data.freeOfferingUpgrades.name'),
+    description: () => i18next.t('redAmbrosia.data.freeOfferingUpgrades.description')
+  },
+  freeObtainiumUpgrades: {
+    level: 0,
+    redAmbrosiaInvested: 0,
+    costFormula: (level: number, _baseCost: number) => {
+      return freeObtainiumUpgradesValues[level] ?? 0
+    },
+    effects: (n: number) => {
+      return n // levels
+    },
+    effectsDescription: (n: number) => {
+      return i18next.t('redAmbrosia.data.freeObtainiumUpgrades.effect', { amount: n })
+    },
+    maxLevel: 5,
+    costPerLevel: 1,
+    name: () => i18next.t('redAmbrosia.data.freeObtainiumUpgrades.name'),
+    description: () => i18next.t('redAmbrosia.data.freeObtainiumUpgrades.description')
+  },
+  freeCubeUpgrades: {
+    level: 0,
+    redAmbrosiaInvested: 0,
+    costFormula: (level: number, _baseCost: number) => {
+      return freeCubeUpgradesValues[level] ?? 0
+    },
+    effects: (n: number) => {
+      return n // levels
+    },
+    effectsDescription: (n: number) => {
+      return i18next.t('redAmbrosia.data.freeCubeUpgrades.effect', { amount: n })
+    },
+    maxLevel: 5,
+    costPerLevel: 1,
+    name: () => i18next.t('redAmbrosia.data.freeCubeUpgrades.name'),
+    description: () => i18next.t('redAmbrosia.data.freeCubeUpgrades.description')
+  },
+  freeSpeedUpgrades: {
+    level: 0,
+    redAmbrosiaInvested: 0,
+    costFormula: (level: number, _baseCost: number) => {
+      return freeSpeedUpgradesValues[level] ?? 0
+    },
+    effects: (n: number) => {
+      return n // levels
+    },
+    effectsDescription: (n: number) => {
+      return i18next.t('redAmbrosia.data.freeSpeedUpgrades.effect', { amount: n })
+    },
+    maxLevel: 5,
+    costPerLevel: 1,
+    name: () => i18next.t('redAmbrosia.data.freeSpeedUpgrades.name'),
+    description: () => i18next.t('redAmbrosia.data.freeSpeedUpgrades.description')
   }
 }
 
@@ -588,33 +674,25 @@ export const blankRedAmbrosiaUpgradeObject: Record<RedAmbrosiaNames, number> = O
   ])
 ) as Record<RedAmbrosiaNames, number>
 
-export const getRedAmbrosiaUpgradeEffects = <T extends RedAmbrosiaNames>(
-  upgradeKey: T
-): RedAmbrosiaUpgradeRewards[T] => {
+export const getRedAmbrosiaUpgradeEffects = <T extends RedAmbrosiaNames, K extends keyof RedAmbrosiaUpgradeRewards[T]>(
+  upgradeKey: T,
+  key: K
+): RedAmbrosiaUpgradeRewards[T][K] => {
   const currentLevel = redAmbrosiaUpgrades[upgradeKey].level
-  return redAmbrosiaUpgrades[upgradeKey].effects(currentLevel)
+  return redAmbrosiaUpgrades[upgradeKey].effects(currentLevel, key) as RedAmbrosiaUpgradeRewards[T][K]
 }
 
-export const getRedAmbrosiaUpgradeEffectsDescription = (upgradeKey: RedAmbrosiaNames): string => {
+const getRedAmbrosiaUpgradeEffectsDescription = (upgradeKey: RedAmbrosiaNames): string => {
   const currentLevel = redAmbrosiaUpgrades[upgradeKey].level
   return redAmbrosiaUpgrades[upgradeKey].effectsDescription(currentLevel)
 }
 
-export const getRedAmbrosiaUpgradeCostTNL = (upgradeKey: RedAmbrosiaNames): number => {
+const getRedAmbrosiaUpgradeCostTNL = (upgradeKey: RedAmbrosiaNames): number => {
   const upgrade = redAmbrosiaUpgrades[upgradeKey]
   if (upgrade.level === upgrade.maxLevel) {
     return 0
   }
   return upgrade.costFormula(upgrade.level, upgrade.costPerLevel)
-}
-
-export const refundRedAmbrosiaUpgrade = (upgradeKey: RedAmbrosiaNames): void => {
-  const upgrade = redAmbrosiaUpgrades[upgradeKey]
-
-  player.redAmbrosia += upgrade.redAmbrosiaInvested
-  player.redAmbrosiaUpgrades[upgradeKey] = 0
-  upgrade.redAmbrosiaInvested = 0
-  upgrade.level = 0
 }
 
 export const redAmbrosiaUpgradeToString = (upgradeKey: RedAmbrosiaNames): string => {
@@ -631,17 +709,13 @@ export const redAmbrosiaUpgradeToString = (upgradeKey: RedAmbrosiaNames): string
   const descriptionSpan = `<span style="color: lightblue">${upgrade.description()}</span>`
   const rewardDescSpan = `<span style="color: gold">${getRedAmbrosiaUpgradeEffectsDescription(upgradeKey)}</span>`
 
-  const costNextLevelSpan = `${
-    i18next.t('redAmbrosia.redAmbrosiaCost', {
-      amount: format(costNextLevel, 0, true)
-    })
-  }`
+  const costNextLevelSpan = i18next.t('redAmbrosia.redAmbrosiaCost', {
+    amount: format(costNextLevel, 0, true)
+  })
 
-  const spentSpan = `${
-    i18next.t('redAmbrosia.redAmbrosiaSpent', {
-      amount: format(upgrade.redAmbrosiaInvested, 0, true)
-    })
-  }`
+  const spentSpan = i18next.t('redAmbrosia.redAmbrosiaSpent', {
+    amount: format(upgrade.redAmbrosiaInvested, 0, true)
+  })
 
   const purchaseWarningSpan = `<span>${i18next.t('redAmbrosia.purchaseWarning')}</span>`
 
@@ -744,9 +818,7 @@ export const buyRedAmbrosiaUpgradeLevel = async (
     return Alert(i18next.t('octeract.buyLevel.cannotAfford'))
   }
   if (purchased > 1) {
-    return Alert(
-      `${i18next.t('octeract.buyLevel.multiBuy', { n: format(purchased) })}`
-    )
+    return Alert(i18next.t('octeract.buyLevel.multiBuy', { n: format(purchased) }))
   }
 }
 

@@ -1,4 +1,4 @@
-import { rebornELOCreationSpeedMultStats } from '../../../../../../../Statistics'
+import { calculateTotalStat, rebornELOCreationSpeedMultStats } from '../../../../../../../Statistics'
 import { player } from '../../../../../../../Synergism'
 import { geometricSeries } from '../../../../../../../Utility'
 import {
@@ -15,11 +15,9 @@ export const calculateAvailableRebornELO = () => {
   return Math.max(0, pool - alreadyActivated)
 }
 
-export const rebornELOCreationSpeedMult = () => {
-  return rebornELOCreationSpeedMultStats.reduce((a, b) => a * b.stat(), 1)
-}
+export const rebornELOCreationSpeedMult = () => calculateTotalStat(rebornELOCreationSpeedMultStats)
 
-export const calculateTotalProductionForRebornELO = (rebornELO: number) => {
+const calculateTotalProductionForRebornELO = (rebornELO: number) => {
   const stage = calculateRebornELOThresholds(rebornELO)
   const leftover = calculateLeftoverELO(rebornELO, stage)
 
@@ -49,9 +47,6 @@ export const calculateSecondsToMaxRebornELO = () => {
 
   const discountRequiredProduction = calculateTotalProductionForRebornELO(player.ants.rebornELO)
   const totalRequiredProduction = calculateTotalProductionForRebornELO(player.ants.immortalELO)
-
-  // console.log(`Reborn ELO Production Calculation: ${discountRequiredProduction}`)
-  // console.log(`Immortal ELO Production Calculation: ${totalRequiredProduction}`)
 
   return (totalRequiredProduction - discountRequiredProduction) / baseProductionPerSecond
 }

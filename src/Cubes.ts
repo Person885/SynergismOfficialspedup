@@ -51,19 +51,19 @@ const cubeBaseCost = [
   5e5, 3e5, 2e6, 4e7, 4e7, 1e8, 1e8, 1e9, 2e9, 2e8,
   2e8, 5e8, 1e9, 2e9, 2e9, 5e8, 9876543210, 1e10, 42934819467, 1e8,
   1, 1e4, 1e8, 1e12, 1e16, 10, 1e5, 1e9, 1e13, 1e17,
-  1e2, 1e6, 1e10, 1e14, 1e18, 1e20, 1e30, 1e40, 1e50, 1e60,
+  1e2, 1e6, 1e10, 1e14, 1e18, 1e20, 1e30, 1e40, 1e50, 1e125,
   1, 1, 1e8, 1e16, 1e30, 1e100, 1e100, 1e200, 1e250, 1e300, 
 ]
 
 // dprint-ignore
-export const cubeMaxLevel = [
+const cubeMaxLevel = [
   3, 10, 5, 1, 1, 1, 1, 1, 1, 1,
   3, 10, 1, 10, 10, 10, 5, 1, 1, 1,
   5, 10, 1, 10, 10, 10, 1, 1, 5, 1,
   5, 1, 1, 10, 10, 10, 10, 1, 1, 10,
   5, 10, 10, 10, 10, 20, 1, 1, 1, 100000,
   1, 900, 100, 900, 900, 20, 1, 1, 400, 10000,
-  100, 1, 1, 1, 1, 1, 1, 1000, 1, 100000,
+  100, 1, 1, 1, 1, 1, 1, 1000, 1, 1,
   1, 1, 5, 1, 30, 2, 25, 30, 1, 1
 ]
 
@@ -172,11 +172,11 @@ export const awardAutosCookieUpgrade = () => {
 export const buyCubeUpgrades = (i: number, buyMax = player.cubeUpgradesBuyMaxToggle, auto = false) => {
   // Actually lock for HTML exploit
   if (
-    (i > 50 && i <= 55 && !getGQUpgradeEffect('cookies'))
-    || (i > 55 && i <= 60 && !getGQUpgradeEffect('cookies2'))
-    || (i > 60 && i <= 65 && !getGQUpgradeEffect('cookies3'))
-    || (i > 65 && i <= 70 && !getGQUpgradeEffect('cookies4'))
-    || (i > 70 && !getGQUpgradeEffect('cookies5'))
+    (i > 50 && i <= 55 && !getGQUpgradeEffect('cookies', 'unlocked'))
+    || (i > 55 && i <= 60 && !getGQUpgradeEffect('cookies2', 'unlocked'))
+    || (i > 60 && i <= 65 && !getGQUpgradeEffect('cookies3', 'unlocked'))
+    || (i > 65 && i <= 70 && !getGQUpgradeEffect('cookies4', 'unlocked'))
+    || (i > 70 && !getGQUpgradeEffect('cookies5', 'unlocked'))
   ) {
     return
   }
@@ -225,27 +225,26 @@ export const buyCubeUpgrades = (i: number, buyMax = player.cubeUpgradesBuyMaxTog
 export const autoBuyCubeUpgrades = () => {
   if (
     player.autoCubeUpgradesToggle
-    && ((player.highestSingularityCount >= 50 && player.insideSingularityChallenge)
-      || player.highestSingularityCount >= 150)
+    && player.highestSingularityCount >= 50
   ) {
-    const cheapet = []
+    const cheapest = []
 
     for (let i = 1; i < player.cubeUpgrades.length; i++) {
       const maxLevel = getCubeMax(i)
       if (player.cubeUpgrades[i]! < maxLevel) {
         const metaData = getCubeCost(i, true)
-        cheapet.push([i, metaData.cost, metaData.levelCanBuy])
+        cheapest.push([i, metaData.cost, metaData.levelCanBuy])
       }
     }
 
-    if (cheapet.length > 0) {
+    if (cheapest.length > 0) {
       let update = false
 
-      cheapet.sort((a, b) => {
+      cheapest.sort((a, b) => {
         return a[1] - b[1]
       })
 
-      for (const value of cheapet) {
+      for (const value of cheapest) {
         const maxLevel = getCubeMax(value[0])
         const metaData = getCubeCost(value[0], true)
         if (
@@ -299,16 +298,10 @@ export const calculateOfferingCubeBlessing = () => {
   const DRIncrease = player.cubeUpgrades[24] * 2 / 300
 
   if (player.cubeBlessings.offering < limit) {
-    return Decimal.min(
-      1e300,
-      Decimal.pow(effectPerBlessing.times(player.cubeBlessings.offering).plus(1), 1 + DRIncrease)
-    ).toNumber()
+    return Decimal.pow(effectPerBlessing.times(player.cubeBlessings.offering).plus(1), 1 + DRIncrease)
   } else {
     const limitMult = Decimal.pow(limit, 1 - DR + DRIncrease)
-    return Decimal.min(
-      1e300,
-      limitMult.times(effectPerBlessing).times(Math.pow(player.cubeBlessings.offering, DR + DRIncrease)).plus(1)
-    ).toNumber()
+    return limitMult.times(effectPerBlessing).times(Math.pow(player.cubeBlessings.offering, DR + DRIncrease)).plus(1)
   }
 }
 
@@ -330,17 +323,15 @@ export const calculateObtainiumCubeBlessing = () => {
   const limit = 1000
   const DRIncrease = player.cubeUpgrades[40] * 2 / 300
 
+  // We square these results because of a serious bug discovered live and
   if (player.cubeBlessings.obtainium < limit) {
-    return Decimal.min(
-      1e300,
-      Decimal.pow(effectPerBlessing.times(player.cubeBlessings.obtainium).plus(1), 1 + DRIncrease)
-    ).toNumber()
+    return Decimal.pow(effectPerBlessing.times(player.cubeBlessings.obtainium).plus(1), 2 * (1 + DRIncrease))
   } else {
     const limitMult = Decimal.pow(limit, 1 - DR + DRIncrease)
-    return Decimal.min(
-      1e300,
-      limitMult.times(effectPerBlessing).times(Math.pow(player.cubeBlessings.obtainium, DR + DRIncrease)).plus(1)
-    ).toNumber()
+    return Decimal.pow(
+      limitMult.times(effectPerBlessing).times(Math.pow(player.cubeBlessings.obtainium, DR + DRIncrease)).plus(1),
+      2
+    )
   }
 }
 

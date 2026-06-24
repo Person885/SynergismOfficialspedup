@@ -8,17 +8,18 @@ import type { WowCubes, WowHypercubes, WowPlatonicCubes, WowTesseracts } from '.
 import type { PlayerAnts } from '../Features/Ants/structs/structs'
 import type { HepteractKeys, HepteractValues } from '../Hepteracts'
 import type { Category, ResetHistoryEntryUnion } from '../History'
-import type { OcteractDataKeys } from '../Octeracts'
-import type { IPlatBaseCost } from '../Platonic'
+import type { OcteractUpgrades } from '../Octeracts'
 import type { QuarkHandler } from '../Quark'
 import type { RedAmbrosiaNames } from '../RedAmbrosiaUpgrades'
 import type { RuneBlessingKeys } from '../RuneBlessings'
 import type { RuneKeys } from '../Runes'
 import type { RuneSpiritKeys } from '../RuneSpirits'
+import type { ShopUpgradeNames } from '../Shop'
 import type { SingularityDataKeys } from '../singularity'
 import type { SingularityChallenge, SingularityChallengeDataKeys } from '../SingularityChallenges'
 import type { Tabs } from '../Tabs'
 import type { TalismanCraftItems, TalismanKeys } from '../Talismans'
+import type { AutoAscensionModes, AutoAscensionResetModes, AutoResetModes } from '../Toggles'
 
 type ArrayStartingWithNull<T> = [null, ...T[]]
 
@@ -284,12 +285,14 @@ export interface Player {
   fastesttranscend: number
   fastestreincarnate: number
 
-  resettoggle1: number
-  resettoggle2: number
-  resettoggle3: number
-  resettoggle4: number
+  resetToggleModes: {
+    prestige: AutoResetModes
+    transcend: AutoResetModes
+    reincarnation: AutoResetModes
+    ascension: AutoAscensionModes
+  }
 
-  tesseractAutoBuyerToggle: number
+  tesseractAutoBuyerToggle: boolean
   tesseractAutoBuyerAmount: number
 
   coinbuyamount: BuyAmount
@@ -310,90 +313,7 @@ export interface Player {
   // create a Map with keys defaulting to boolean
   codes: Map<number, boolean>
 
-  shopUpgrades: {
-    offeringPotion: number
-    obtainiumPotion: number
-    offeringEX: number
-    offeringAuto: number
-    obtainiumEX: number
-    obtainiumAuto: number
-    instantChallenge: number
-    antSpeed: number
-    cashGrab: number
-    shopTalisman: number
-    seasonPass: number
-    challengeExtension: number
-    challengeTome: number
-    cubeToQuark: number
-    tesseractToQuark: number
-    hypercubeToQuark: number
-    seasonPass2: number
-    seasonPass3: number
-    chronometer: number
-    infiniteAscent: number
-    calculator: number
-    calculator2: number
-    calculator3: number
-    calculator4: number
-    calculator5: number
-    calculator6: number
-    calculator7: number
-    constantEX: number
-    powderEX: number
-    chronometer2: number
-    chronometer3: number
-    seasonPassY: number
-    seasonPassZ: number
-    challengeTome2: number
-    instantChallenge2: number
-    cubeToQuarkAll: number
-    cashGrab2: number
-    seasonPassLost: number
-    chronometerZ: number
-    powderAuto: number
-    offeringEX2: number
-    obtainiumEX2: number
-    challenge15Auto: number
-    extraWarp: number
-    autoWarp: number
-    improveQuarkHept: number
-    improveQuarkHept2: number
-    improveQuarkHept3: number
-    improveQuarkHept4: number
-    shopImprovedDaily: number
-    shopImprovedDaily2: number
-    shopImprovedDaily3: number
-    shopImprovedDaily4: number
-    offeringEX3: number
-    obtainiumEX3: number
-    improveQuarkHept5: number
-    seasonPassInfinity: number
-    chronometerInfinity: number
-    shopSingularityPenaltyDebuff: number
-    shopAmbrosiaLuckMultiplier4: number
-    shopOcteractAmbrosiaLuck: number
-    shopAmbrosiaGeneration1: number
-    shopAmbrosiaGeneration2: number
-    shopAmbrosiaGeneration3: number
-    shopAmbrosiaGeneration4: number
-    shopAmbrosiaLuck1: number
-    shopAmbrosiaLuck2: number
-    shopAmbrosiaLuck3: number
-    shopAmbrosiaLuck4: number
-    shopCashGrabUltra: number
-    shopAmbrosiaAccelerator: number
-    shopEXUltra: number
-    shopChronometerS: number
-    shopAmbrosiaUltra: number
-    shopSingularitySpeedup: number
-    shopSingularityPotency: number
-    shopSadisticRune: number
-    shopRedLuck1: number
-    shopRedLuck2: number
-    shopRedLuck3: number
-    shopInfiniteShopUpgrades: number
-    shopHorseShoe: number
-  }
+  shopUpgrades: Record<ShopUpgradeNames, number>
 
   shopPotionsConsumed: {
     offering: number
@@ -451,7 +371,7 @@ export interface Player {
   autoCubeUpgradesToggle: boolean
   autoPlatonicUpgradesToggle: boolean
   platonicUpgrades: number[]
-  saveOfferingToggle: boolean
+  maxPlatToggle: boolean
   wowCubes: WowCubes
   wowTesseracts: WowTesseracts
   wowHypercubes: WowHypercubes
@@ -507,7 +427,7 @@ export interface Player {
   }
   ascendShards: Decimal
   autoAscend: boolean
-  autoAscendMode: string
+  autoAscendMode: AutoAscensionResetModes
   autoAscendThreshold: number
   roombaResearchIndex: number
   ascStatToggles: Record<number, boolean>
@@ -529,7 +449,11 @@ export interface Player {
   autoChallengeIndex: number
   autoChallengeToggles: boolean[]
   autoChallengeStartExponent: number
-  autoChallengeTimer: Record<string, number>
+  autoChallengeTimer: {
+    start: number
+    exit: number
+    enter: number
+  }
 
   runeBlessingBuyAmount: number
   runeSpiritBuyAmount: number
@@ -589,7 +513,7 @@ export interface Player {
   hotkeys: Record<number, string[]>
   theme: string
   iconSet: number
-  notation: string
+  notation: 'Pure Scientific' | 'Pure Engineering' | 'Default'
 
   goldenQuarkUpgrades: Record<SingularityDataKeys, {
     level: number
@@ -597,7 +521,7 @@ export interface Player {
     goldenQuarksInvested: number
   }>
 
-  octUpgrades: Record<OcteractDataKeys, {
+  octUpgrades: Record<OcteractUpgrades, {
     level: number
     freeLevel: number
     octeractsInvested: number
@@ -623,8 +547,6 @@ export interface Player {
 
   blueberryTime: number
   ambrosiaRNG: number // DEPRECIATED, DO NOT USE
-  visitedAmbrosiaSubtab: boolean
-  visitedAmbrosiaSubtabRed: boolean
   spentBlueberries: number
 
   blueberryLoadouts: Record<number, BlueberryOpt>
@@ -643,12 +565,13 @@ export interface Player {
   lastExportedSave: number
 
   seed: number[]
+
+  stats: {
+    totalAddCodesUsed: number
+  }
 }
 
 export interface GlobalVariables {
-  runediv: number[]
-  runeexpbase: number[]
-  runeMaxLvl: number
   upgradeCosts: number[]
 
   // Mega list of Variables to be used elsewhere
@@ -687,14 +610,11 @@ export interface GlobalVariables {
   globalMythosMultiplier: Decimal
   grandmasterMultiplier: Decimal
 
-  atomsMultiplier: Decimal
-
   mythosBuildingPower: number
   challengeThreeMultiplier: Decimal
   totalMythosOwned: number
 
   prestigePointGain: Decimal
-  challengeFivePower: number
 
   transcendPointGain: Decimal
   reincarnationPointGain: Decimal
@@ -748,20 +668,11 @@ export interface GlobalVariables {
     'eighth',
     ...string[]
   ]
-  cardinals: string[]
 
   challengeBaseRequirements: number[]
 
-  prestigeamount: number
   taxdivisor: Decimal
   taxdivisorcheck: Decimal
-  runemultiplierincrease: {
-    one: number
-    two: number
-    three: number
-    four: number
-    five: number
-  }
 
   mythosupgrade13: Decimal
   mythosupgrade14: Decimal
@@ -772,28 +683,8 @@ export interface GlobalVariables {
 
   antMultiplier: Decimal
 
-  settingscreen: string
-
   talismanResourceObtainiumCosts: number[]
   talismanResourceOfferingCosts: number[]
-
-  talismanLevelCostMultiplier: number[]
-
-  talismanPositiveModifier: ArrayStartingWithNull<number>
-  talismanNegativeModifier: ArrayStartingWithNull<number>
-
-  commonTalismanEnhanceCost: ArrayStartingWithNull<number>
-  uncommonTalismanEnchanceCost: ArrayStartingWithNull<number>
-  rareTalismanEnchanceCost: ArrayStartingWithNull<number>
-  epicTalismanEnhanceCost: ArrayStartingWithNull<number>
-  legendaryTalismanEnchanceCost: ArrayStartingWithNull<number>
-  mythicalTalismanEnchanceCost: ArrayStartingWithNull<number>
-
-  talismanRespec: number
-
-  obtainiumGain: number
-
-  mirrorTalismanStats: ArrayStartingWithNull<number>
 
   timeWarp: boolean
 
@@ -814,8 +705,6 @@ export interface GlobalVariables {
   droughtSalvage: number[]
   recessionPower: number[]
 
-  corruptionPointMultipliers: number[]
-
   ascendBuildingProduction: {
     first: Decimal
     second: Decimal
@@ -827,14 +716,11 @@ export interface GlobalVariables {
   freeUpgradeMultiplier: number
 
   acceleratorMultiplier: number
-  multiplierMultiplier: number
 
   constUpgradeCosts: ArrayStartingWithNull<number>
 
   globalConstantMult: Decimal
-  autoTalismanTimer: number
 
-  autoChallengeTimerIncrement: number
   corruptionTrigger: keyof Corruptions
 
   c15RewardFormulae: Record<Challenge15Rewards, (e: number) => number>
@@ -848,7 +734,6 @@ export interface GlobalVariables {
   }
 
   timeMultiplier: number
-  upgradeMultiplier: number
 
   historyCountMax: number
 
@@ -871,15 +756,12 @@ export interface GlobalVariables {
     uncap3:boolean,
     notax:boolean,
     onemx:boolean,
-    tenx:boolean
+    tenx:boolean,
 }
 
-export interface SynergismEvents {
-  achievement: [number]
-  historyAdd: [Category, ResetHistoryEntryUnion]
-  promocode: [string]
-  boughtPlatonicUpgrade: [IPlatBaseCost]
-  openPlatonic: [number]
+  MIND_DIVISOR: number
+  GLOBAL_RESET_THRESHOLD: number
+  ASCENSION_RESET_THRESHOLD: number
 }
 
 // If changing these, make reset tiers on top, then challenge types, then specific actions
@@ -893,14 +775,6 @@ export type resetNames =
   | 'reincarnationChallenge'
   | 'ascensionChallenge'
   | 'acceleratorBoost'
-
-// If adding new cube types add them below the last listed type. Thank you
-export type cubeNames =
-  | 'cubes'
-  | 'tesseracts'
-  | 'hypercubes'
-  | 'platonics'
-  | 'hepteracts'
 
 export type BuildingSubtab =
   | 'coin'
@@ -918,21 +792,3 @@ export type ZeroToSeven = ZeroToFour | 5 | 6 | 7
 export type FirstToFifth = GlobalVariables['ordinals'][ZeroToFour]
 
 export type FirstToEighth = GlobalVariables['ordinals'][ZeroToSeven]
-
-export type SaveSupplier<K extends keyof Player = keyof Player> = Map<K, (value: unknown) => Player[K]>
-
-export type PseudoCoinUpgradeNames =
-  | 'INSTANT_UNLOCK_1'
-  | 'INSTANT_UNLOCK_2'
-  | 'CUBE_BUFF'
-  | 'AMBROSIA_LUCK_BUFF'
-  | 'AMBROSIA_GENERATION_BUFF'
-  | 'GOLDEN_QUARK_BUFF'
-  | 'FREE_UPGRADE_PROMOCODE_BUFF'
-  | 'CORRUPTION_LOADOUT_SLOT_QOL'
-  | 'AMBROSIA_LOADOUT_SLOT_QOL'
-  | 'AUTO_POTION_FREE_POTIONS_QOL'
-  | 'OFFLINE_TIMER_CAP_BUFF'
-  | 'ADD_CODE_CAP_BUFF'
-
-export type PseudoCoinUpgrades = Record<PseudoCoinUpgradeNames, number>
