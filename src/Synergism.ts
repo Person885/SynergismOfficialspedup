@@ -4625,9 +4625,9 @@ export const getTimePinnedToLoadDate = () => {
 }
 
 const tick = () => {
-  let modSpeed = 1
+  /*let modSpeed = 1
   player.onemx == true ? modSpeed *=1e6 : modSpeed *= 1
-  player.tenx == true ? modSpeed *= 10 : modSpeed *= 1
+  player.tenx == true ? modSpeed *= 10 : modSpeed *= 1*/
   const now = performance.now()
   let delta = now - lastUpdate
   // TODO: We need discrete tick tracking, but it's way too inaccurate as a measure of time to do so right now.
@@ -4642,7 +4642,7 @@ const tick = () => {
     // compute at max delta ms to avoid negative delta
     dtEffective = Math.min(delta, dtEffective)
     // run tack and record timings
-    tack(dtEffective / 1000 * modSpeed)
+    tack(dtEffective /* 1000 * modSpeed*/)
     lastUpdate += dtEffective
     delta -= dtEffective
   }
